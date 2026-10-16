@@ -1,0 +1,34 @@
+<svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="tri" x1="512" y1="150" x2="512" y2="470" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#f4f4f4"/>
+      <stop offset="100%" stop-color="#c4c4c4"/>
+    </linearGradient>
+    <linearGradient id="reflection" x1="512" y1="518" x2="512" y2="900" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9a9a9a"/>
+      <stop offset="45%" stop-color="#6a6a6a" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#1d1d1d" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-10%" width="160%" height="140%">
+      <feGaussianBlur stdDeviation="16"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="#1d1d1d"/>
+  <path
+    filter="url(#soft)"
+    fill="url(#reflection)"
+    stroke="url(#reflection)"
+    stroke-width="72"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+    d="M384 545 L640 545 L512 850 Z"
+  />
+  <path
+    fill="url(#tri)"
+    stroke="url(#tri)"
+    stroke-width="72"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+    d="M512 150 L640 470 H384 Z"
+  />
+</svg>

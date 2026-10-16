@@ -1,0 +1,29 @@
+{
+  "groups": [
+    {
+      "layers": [
+        {
+          "glass": false,
+          "hidden": false,
+          "image-name": "icon.png",
+          "name": "Icon",
+          "opacity": 1
+        }
+      ],
+      "lighting": "combined",
+      "name": "Picto",
+      "shadow": {
+        "kind": "none",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0.5
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": ["macOS"]
+  }
+}

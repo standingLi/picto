@@ -1,0 +1,34 @@
+# Dependencies / build
+node_modules/
+dist/
+src-tauri/target/
+
+# Logs / local
+*.local
+.env
+.env.*
+!.env.example
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Editor
+.idea
+.cursor/
+.vscode/*
+!.vscode/extensions.json
+*.sw?
+
+# Metal migration backup (local only)
+_metal_backup/
+
+# Xcode leftovers
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
