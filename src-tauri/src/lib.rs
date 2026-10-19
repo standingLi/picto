@@ -11,10 +11,15 @@ mod macos_traffic_lights;
 /// Paths delivered by Finder "Open With" / double-click before the UI is ready.
 struct PendingOpenPaths(Mutex<Vec<String>>);
 
-/// Read a path chosen by the (async) JS dialog. No dialog here — blocking
-/// NSOpenPanel from an IPC command deadlocks the macOS UI thread.
+/// Read a file the user just dropped, opened, or picked in a system dialog.
+/// In the App Sandbox this only succeeds for those user-granted paths — the
+/// app never enumerates Pictures/Desktop/home.
 #[tauri::command]
 fn read_file_bytes(path: String) -> Result<Vec<u8>, String> {
+    let meta = std::fs::metadata(&path).map_err(|e| format!("Failed to read {path}: {e}"))?;
+    if !meta.is_file() {
+        return Err(format!("Not a file: {path}"));
+    }
     std::fs::read(&path).map_err(|e| format!("Failed to read {path}: {e}"))
 }
 
@@ -90,7 +95,6 @@ fn handle_opened_urls(app: &AppHandle, urls: Vec<Url>) {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(PendingOpenPaths(Mutex::new(Vec::new())))
         .invoke_handler(tauri::generate_handler![

@@ -1,34 +1,27 @@
 <svg width="1024" height="1024" viewBox="0 0 1024 1024" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="tri" x1="512" y1="150" x2="512" y2="470" gradientUnits="userSpaceOnUse">
+    <linearGradient id="tri" x1="512" y1="114" x2="512" y2="506" gradientUnits="userSpaceOnUse">
       <stop offset="0%" stop-color="#f4f4f4"/>
-      <stop offset="100%" stop-color="#c4c4c4"/>
+      <stop offset="100%" stop-color="#c8c8c8"/>
     </linearGradient>
-    <linearGradient id="reflection" x1="512" y1="518" x2="512" y2="900" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#9a9a9a"/>
-      <stop offset="45%" stop-color="#6a6a6a" stop-opacity="0.45"/>
+    <linearGradient id="reflection" x1="512" y1="560" x2="512" y2="840" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#9a9a9a" stop-opacity="0.5"/>
+      <stop offset="50%" stop-color="#6a6a6a" stop-opacity="0.16"/>
       <stop offset="100%" stop-color="#1d1d1d" stop-opacity="0"/>
     </linearGradient>
-    <filter id="soft" x="-30%" y="-10%" width="160%" height="140%">
-      <feGaussianBlur stdDeviation="16"/>
+    <filter id="soft" x="-40%" y="-10%" width="180%" height="140%">
+      <feGaussianBlur stdDeviation="8"/>
     </filter>
   </defs>
   <rect width="1024" height="1024" fill="#1d1d1d"/>
+  <!-- Fill-only rounded triangles. A 72px stroke+fill sampled the gradient twice and broke at the joins. -->
   <path
     filter="url(#soft)"
     fill="url(#reflection)"
-    stroke="url(#reflection)"
-    stroke-width="72"
-    stroke-linejoin="round"
-    stroke-linecap="round"
-    d="M384 545 L640 545 L512 850 Z"
+    d="M 407.299 610.967 A 36.000 36.000 0 0 1 440.040 560.000 L 583.960 560.000 A 36.000 36.000 0 0 1 616.701 610.967 L 544.741 768.379 A 36.000 36.000 0 0 1 479.259 768.379 Z"
   />
   <path
     fill="url(#tri)"
-    stroke="url(#tri)"
-    stroke-width="72"
-    stroke-linejoin="round"
-    stroke-linecap="round"
-    d="M512 150 L640 470 H384 Z"
+    d="M 478.575 136.630 A 36.000 36.000 0 0 1 545.425 136.630 L 673.425 456.630 A 36.000 36.000 0 0 1 640.000 506.000 L 384.000 506.000 A 36.000 36.000 0 0 1 350.575 456.630 Z"
   />
 </svg>

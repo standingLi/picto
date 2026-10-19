@@ -43,7 +43,7 @@ function basename(path: string): string {
   return parts[parts.length - 1] || 'image'
 }
 
-/** Read arbitrary user-picked path via Rust (avoids fs-plugin scope limits). */
+/** Read a user-dropped / Open With / dialog-picked path via Rust. */
 async function readPickedBytes(path: string): Promise<Uint8Array> {
   const data = await invoke<number[] | Uint8Array>('read_file_bytes', { path })
   if (data instanceof Uint8Array) return data
