@@ -78,8 +78,14 @@ uniform float uVibStr;
 uniform float uVibFloor;
 uniform float uSatScale;
 
-/** Crop in image UV: xy = origin, zw = size. Full frame is (0,0,1,1). */
+/** Crop in oriented-image UV: xy = origin, zw = size. Full frame is (0,0,1,1). */
 uniform vec4 uCrop;
+/** Clockwise quarter-turn of the photo: 0 / 90 / 180 / 270. */
+uniform float uRotate;
+/** Fine straighten in degrees, clockwise. */
+uniform float uStraighten;
+/** Pixel size of the oriented full image (before crop), for aspect-correct straighten. */
+uniform vec2 uOrientSize;
 
 float luminance(vec3 c) {
   return dot(c, vec3(0.2126, 0.7152, 0.0722));
@@ -459,8 +465,40 @@ vec3 applyLut3D(vec3 c) {
   return mix(c, mapped, amt);
 }
 
+vec2 invertStraighten(vec2 uv) {
+  if (abs(uStraighten) < 1e-4) return uv;
+  float rad = radians(uStraighten);
+  float c = cos(rad);
+  float s = sin(rad);
+  vec2 size = max(uOrientSize, vec2(1e-6));
+  vec2 p = (uv - 0.5) * size;
+  vec2 r = vec2(p.x * c - p.y * s, p.x * s + p.y * c);
+  return r / size + 0.5;
+}
+
+vec2 invertRotate(vec2 uv) {
+  if (uRotate > 225.0) return vec2(1.0 - uv.y, uv.x);
+  if (uRotate > 135.0) return vec2(1.0 - uv.x, 1.0 - uv.y);
+  if (uRotate > 45.0) return vec2(uv.y, 1.0 - uv.x);
+  return uv;
+}
+
+bool outsideUnit(vec2 uv) {
+  return uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0;
+}
+
 void main() {
-  vec2 uv = uCrop.xy + vUv * uCrop.zw;
+  vec2 oriented = uCrop.xy + vUv * uCrop.zw;
+  vec2 local = invertStraighten(oriented);
+  if (outsideUnit(local)) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
+  vec2 uv = invertRotate(local);
+  if (outsideUnit(uv)) {
+    fragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    return;
+  }
 
   if (uBypass) {
     fragColor = texture(uImage, uv);

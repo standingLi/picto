@@ -319,6 +319,20 @@ textarea {
   color: var(--muted);
 }
 
+.crop-rotate {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 10px;
+}
+
+.crop-rotate .crop-aspect {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
 .crop-aspects {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
@@ -350,6 +364,10 @@ textarea {
 
 .crop-reset {
   width: 100%;
+}
+
+.crop-reset + .crop-reset {
+  margin-top: 4px;
 }
 
 .viewport__zoom {

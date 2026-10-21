@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react'
 import { displaySize } from '../editor/crop'
+import { orientedSize, outputUvToSource, type RotateDeg } from '../editor/rotate'
 import { GpuRenderer } from '../gpu/renderer'
 import { eyedropperToTempTint } from '../gpu/wbKelvin'
 import { MAX_ZOOM, MIN_ZOOM, useEditorStore } from '../state/editsStore'
@@ -116,7 +117,8 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       const my = clientY - rect.top - cy
       const contentX = (mx - px) / z
       const contentY = (my - py) / z
-      const disp = displaySize(image.width, image.height, edits.crop, cropMode)
+      const rotate = (edits.rotate ?? 0) as RotateDeg
+      const disp = displaySize(image.width, image.height, edits.crop, cropMode, rotate)
       const fs = fitScale(boxW, rect.height, disp.width, disp.height)
       const drawW = disp.width * fs
       const drawH = disp.height * fs
@@ -125,11 +127,19 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       const uLocal = (contentX - imgLeft) / drawW
       const vLocal = (contentY - imgTop) / drawH
       if (uLocal < 0 || uLocal > 1 || vLocal < 0 || vLocal > 1) return null
-      if (cropMode) return { u: uLocal, v: vLocal }
-      const c = edits.crop
-      return { u: c.x + uLocal * c.w, v: c.y + vLocal * c.h }
+      const orient = orientedSize(image.width, image.height, rotate)
+      return outputUvToSource(
+        uLocal,
+        vLocal,
+        edits.crop,
+        rotate,
+        edits.straighten ?? 0,
+        orient.width,
+        orient.height,
+        !cropMode,
+      )
     },
-    [image, cropMode, edits.crop],
+    [image, cropMode, edits.crop, edits.rotate, edits.straighten],
   )
 
   const sampleWbAt = useCallback(
@@ -288,17 +298,17 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
 
   const oneToOneZoom = useMemo(() => {
     if (!image) return 1
-    const disp = displaySize(image.width, image.height, edits.crop, cropMode)
+    const disp = displaySize(image.width, image.height, edits.crop, cropMode, edits.rotate ?? 0)
     const fs = fitScale(Math.max(1, viewSize.w - contentGutter), viewSize.h, disp.width, disp.height)
     return fs > 0 ? 1 / fs : 1
-  }, [contentGutter, cropMode, edits.crop, image, viewSize.h, viewSize.w])
+  }, [contentGutter, cropMode, edits.crop, edits.rotate, image, viewSize.h, viewSize.w])
 
   const displayPercent = useMemo(() => {
     if (!image) return 100
-    const disp = displaySize(image.width, image.height, edits.crop, cropMode)
+    const disp = displaySize(image.width, image.height, edits.crop, cropMode, edits.rotate ?? 0)
     const fs = fitScale(Math.max(1, viewSize.w - contentGutter), viewSize.h, disp.width, disp.height)
     return Math.round(zoom * fs * 100)
-  }, [contentGutter, cropMode, edits.crop, image, viewSize.h, viewSize.w, zoom])
+  }, [contentGutter, cropMode, edits.crop, edits.rotate, image, viewSize.h, viewSize.w, zoom])
 
   const zoomByButton = useCallback(
     (direction: 1 | -1) => {
@@ -346,7 +356,7 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
 
   useEffect(() => {
     resetView()
-  }, [cropMode, resetView])
+  }, [cropMode, edits.rotate, resetView])
 
   useEffect(() => {
     if (cropMode) setEyedropperActive(false)
@@ -423,8 +433,8 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
           {cropMode && image && (
             <CropOverlay
               crop={edits.crop}
-              imageWidth={image.width}
-              imageHeight={image.height}
+              imageWidth={orientedSize(image.width, image.height, edits.rotate ?? 0).width}
+              imageHeight={orientedSize(image.width, image.height, edits.rotate ?? 0).height}
               viewW={viewSize.w}
               viewH={viewSize.h}
               gutter={contentGutter}

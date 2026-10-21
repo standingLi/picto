@@ -41,6 +41,7 @@ The packaged app uses native Open/Export dialogs and a macOS menu bar (⌘O / �
 - **Tone curve:** Interactive RGB master curve
 - **HSL:** Per-band hue / saturation / luminance
 - **Color grading:** Shadows / Midtones / Highlights wheels + blending & balance
+- **Crop & rotate:** Drag a crop, lock aspect, rotate 90°/180°, or straighten ±45°
 - **Export:** Full-resolution JPEG or PNG
 - **Compare:** Hold **\\** or the **Before** button
 - **Zoom:** scroll / pinch toward cursor · drag to pan when zoomed · toolbar Fit / %
@@ -59,6 +60,7 @@ The packaged app uses native Open/Export dialogs and a macOS menu bar (⌘O / �
 | `⌘/Ctrl+` `+`/`-` | Zoom in / out |
 | `\\` (hold) | Before / after |
 | `[` / `]` | Nudge exposure |
+| `l` / `r` | Rotate 90° left / right |
 
 ## Notes
 

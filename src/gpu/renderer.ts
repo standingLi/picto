@@ -4,6 +4,7 @@ import type { CubeLut } from './cubeLut'
 import { identityCubeLut } from './cubeLut'
 import { sampleCurve } from './curveLut'
 import { clampCrop, FULL_CROP } from '../editor/crop'
+import { normalizeRotate, orientedSize } from '../editor/rotate'
 import { HUE_BANDS, type EditParams } from '../types/edits'
 import { createDefaultSliderTune, type SliderTuneState } from '../editor/sliderTune'
 
@@ -152,6 +153,9 @@ export class GpuRenderer {
       'uVibFloor',
       'uSatScale',
       'uCrop',
+      'uRotate',
+      'uStraighten',
+      'uOrientSize',
     ]
     for (const name of names) {
       this.uniforms[name] = gl.getUniformLocation(this.program, name)
@@ -434,7 +438,12 @@ export class GpuRenderer {
     gl.uniform1f(u.uSatScale, t.saturation.scale)
 
     const crop = applyCrop ? clampCrop(edits.crop ?? FULL_CROP) : FULL_CROP
+    const rotate = normalizeRotate(edits.rotate ?? 0)
+    const orient = orientedSize(this.imageWidth, this.imageHeight, rotate)
     gl.uniform4f(u.uCrop, crop.x, crop.y, crop.w, crop.h)
+    gl.uniform1f(u.uRotate, rotate)
+    gl.uniform1f(u.uStraighten, edits.straighten ?? 0)
+    gl.uniform2f(u.uOrientSize, Math.max(1, orient.width), Math.max(1, orient.height))
 
     HUE_BANDS.forEach((band, i) => {
       const h = edits.hsl[band]
@@ -468,8 +477,10 @@ export class GpuRenderer {
     const bypass = options.bypass ?? false
     const applyCrop = options.applyCrop !== false
     const crop = applyCrop ? clampCrop(edits.crop ?? FULL_CROP) : FULL_CROP
-    const dispW = Math.max(1, this.imageWidth * crop.w)
-    const dispH = Math.max(1, this.imageHeight * crop.h)
+    const rotate = normalizeRotate(edits.rotate ?? 0)
+    const orient = orientedSize(this.imageWidth, this.imageHeight, rotate)
+    const dispW = Math.max(1, orient.width * crop.w)
+    const dispH = Math.max(1, orient.height * crop.h)
 
     this.canvas.width = width
     this.canvas.height = height
@@ -512,11 +523,11 @@ export class GpuRenderer {
     if (!this.imageTex || this.imageWidth <= 0) return null
     const gl = this.gl
 
-    let w = this.imageWidth
-    let h = this.imageHeight
     const crop = clampCrop(edits.crop ?? FULL_CROP)
-    w = Math.max(1, Math.round(w * crop.w))
-    h = Math.max(1, Math.round(h * crop.h))
+    const rotate = normalizeRotate(edits.rotate ?? 0)
+    const orient = orientedSize(this.imageWidth, this.imageHeight, rotate)
+    let w = Math.max(1, Math.round(orient.width * crop.w))
+    let h = Math.max(1, Math.round(orient.height * crop.h))
     if (maxEdge != null) {
       const scale = Math.min(1, maxEdge / Math.max(w, h))
       w = Math.max(1, Math.round(w * scale))

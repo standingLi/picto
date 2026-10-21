@@ -16,6 +16,7 @@ import {
   takePendingOpenPaths,
   toggleWindowMaximize,
 } from '../platform/tauri'
+import { type RotateDeg, stepRotation } from '../editor/rotate'
 import { isSliderTuneDirty, SLIDER_TUNE_IDS, type SliderTuneId } from '../editor/sliderTune'
 import { useEditorStore, type PanelId } from '../state/editsStore'
 import { BasicPanel } from './panels/BasicPanel'
@@ -201,6 +202,14 @@ export function EditorShell() {
         if (e.key === '[' || e.key === '{') {
           setEdits({ exposure: Math.max(-5, edits.exposure - 0.1) })
         }
+        if (e.key === 'r' || e.key === 'R') {
+          e.preventDefault()
+          setEdits(stepRotation((edits.rotate ?? 0) as RotateDeg, edits.crop, 1))
+        }
+        if (e.key === 'l' || e.key === 'L') {
+          e.preventDefault()
+          setEdits(stepRotation((edits.rotate ?? 0) as RotateDeg, edits.crop, -1))
+        }
       }
 
       // Native menu handles ⌘O / ⌘E in Tauri; keep browser shortcuts.
@@ -224,7 +233,7 @@ export function EditorShell() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [edits.exposure, image, requestOpen, setEdits, setShowBefore, tauri, toggleSidebar])
+  }, [edits.crop, edits.exposure, edits.rotate, image, requestOpen, setEdits, setShowBefore, tauri, toggleSidebar])
 
   const loading =
     loadProgress.stage === 'reading' ||

@@ -1,7 +1,8 @@
 import { useState, type MutableRefObject } from 'react'
 import type { GpuRenderer } from '../gpu/renderer'
 import { isTauri, saveImageFile } from '../platform/tauri'
-import { cropPixelSize, isFullCrop } from '../editor/crop'
+import { isFullCrop } from '../editor/crop'
+import { isIdentityRotate, outputPixelSize, type RotateDeg } from '../editor/rotate'
 import { useEditorStore } from '../state/editsStore'
 
 type Props = {
@@ -70,9 +71,14 @@ export function ExportDialog({ open, onClose, rendererRef }: Props) {
         <p className="hint">
           {image
             ? (() => {
-                const size = cropPixelSize(image.width, image.height, edits.crop)
+                const rotate = (edits.rotate ?? 0) as RotateDeg
+                const size = outputPixelSize(image.width, image.height, edits.crop, rotate)
                 const full = isFullCrop(edits.crop)
-                return `${size.width} × ${size.height} · ${full ? 'full resolution' : 'cropped'}`
+                const rotated = !isIdentityRotate(rotate, edits.straighten ?? 0)
+                const extra = [full ? 'full resolution' : 'cropped', rotated ? 'rotated' : null]
+                  .filter(Boolean)
+                  .join(' · ')
+                return `${size.width} × ${size.height} · ${extra}`
               })()
             : 'No image loaded'}
         </p>

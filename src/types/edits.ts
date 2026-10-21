@@ -1,5 +1,6 @@
 import type { CropRect } from '../editor/crop'
 import { FULL_CROP } from '../editor/crop'
+import type { RotateDeg } from '../editor/rotate'
 
 export type HueBand =
   | 'reds'
@@ -68,6 +69,10 @@ export interface EditParams {
   lutStrength: number
   /** Normalized crop in image UV (top-left origin). Full frame is 0,0,1,1. */
   crop: CropRect
+  /** Clockwise quarter-turn of the photo. */
+  rotate: RotateDeg
+  /** Fine straighten in degrees, clockwise (−45…45). */
+  straighten: number
 }
 
 export const HUE_BANDS: HueBand[] = [
@@ -140,6 +145,8 @@ export function createDefaultEdits(): EditParams {
     },
     lutStrength: 100,
     crop: { ...FULL_CROP },
+    rotate: 0,
+    straighten: 0,
   }
 }
 

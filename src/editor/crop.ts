@@ -57,9 +57,12 @@ export function displaySize(
   imgH: number,
   crop: CropRect,
   cropMode: boolean,
+  rotate: 0 | 90 | 180 | 270 = 0,
 ): { width: number; height: number } {
-  if (cropMode) return { width: imgW, height: imgH }
-  return cropPixelSize(imgW, imgH, crop)
+  const width = rotate === 90 || rotate === 270 ? imgH : imgW
+  const height = rotate === 90 || rotate === 270 ? imgW : imgH
+  if (cropMode) return { width, height }
+  return cropPixelSize(width, height, crop)
 }
 
 /** Target crop.w / crop.h in UV for a pixel aspect (width/height). */
