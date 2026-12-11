@@ -1,4 +1,4 @@
-import { useEditorStore } from '../state/editsStore'
+import { useEditorStore, type HistoryEntry } from '../state/editsStore'
 import { useHistoryThumbnails } from './useHistoryThumbnails'
 
 type Props = {
@@ -12,23 +12,21 @@ export function HistoryDrawer({ open, onClose, embedded = false }: Props) {
   const historyIndex = useEditorStore((state) => state.historyIndex)
   const undo = useEditorStore((state) => state.undo)
   const redo = useEditorStore((state) => state.redo)
-  const restoreHistory = useEditorStore((state) => state.restoreHistory)
+  const bookmarkList = useEditorStore((state) => state.bookmarks)
+  const restoreEntry = useEditorStore((state) => state.restoreEntry)
   const toggleBookmark = useEditorStore((state) => state.toggleHistoryBookmark)
-  const thumbnails = useHistoryThumbnails(history, open)
+  const thumbnails = useHistoryThumbnails(bookmarkList, open)
 
   if (!open) return null
 
-  const orderedHistory = history
-    .map((entry, index) => ({ entry, index }))
-    .reverse()
-  const bookmarks = orderedHistory.filter(({ entry }) => entry.bookmarked)
-  const timeline = orderedHistory
+  const currentId = history[historyIndex]?.id
+  const bookmarkedIds = new Set(bookmarkList.map((entry) => entry.id))
+  const bookmarks = [...bookmarkList].reverse()
+  const timeline = [...history].reverse()
 
-  const renderEntry = (
-    { entry, index }: (typeof orderedHistory)[number],
-    showThumbnail: boolean,
-  ) => {
-    const active = index === historyIndex
+  const renderEntry = (entry: HistoryEntry, showThumbnail: boolean) => {
+    const active = entry.id === currentId
+    const bookmarked = bookmarkedIds.has(entry.id)
     return (
       <div
         key={entry.id}
@@ -37,7 +35,7 @@ export function HistoryDrawer({ open, onClose, embedded = false }: Props) {
         <button
           type="button"
           className="history-entry__select"
-          onClick={() => restoreHistory(index)}
+          onClick={() => restoreEntry(entry.id)}
         >
           <span className="history-entry__marker" aria-hidden="true" />
           {showThumbnail && thumbnails.get(entry.id) ? (
@@ -55,16 +53,16 @@ export function HistoryDrawer({ open, onClose, embedded = false }: Props) {
         </button>
         <button
           type="button"
-          className={`history-entry__bookmark${entry.bookmarked ? ' is-bookmarked' : ''}`}
+          className={`history-entry__bookmark${bookmarked ? ' is-bookmarked' : ''}`}
           onClick={() => toggleBookmark(entry.id)}
-          title={entry.bookmarked ? 'Remove bookmark' : 'Bookmark this state'}
-          aria-label={entry.bookmarked ? 'Remove bookmark' : 'Bookmark this state'}
-          aria-pressed={entry.bookmarked}
+          title={bookmarked ? 'Remove bookmark' : 'Bookmark this state'}
+          aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this state'}
+          aria-pressed={bookmarked}
         >
           <svg width="9" height="11" viewBox="0 0 12 14" fill="none" aria-hidden="true">
             <path
               d="M2 1.25h8a.75.75 0 0 1 .75.75v10.5L6 9.65 1.25 12.5V2A.75.75 0 0 1 2 1.25Z"
-              fill={entry.bookmarked ? 'currentColor' : 'none'}
+              fill={bookmarked ? 'currentColor' : 'none'}
               stroke="currentColor"
               strokeWidth="1.25"
               strokeLinejoin="round"
@@ -119,12 +117,12 @@ export function HistoryDrawer({ open, onClose, embedded = false }: Props) {
         {bookmarks.length > 0 ? (
           <section className="history-section history-section--bookmarks">
             <h3>Bookmarks</h3>
-            {bookmarks.map((item) => renderEntry(item, true))}
+            {bookmarks.map((entry) => renderEntry(entry, true))}
           </section>
         ) : null}
         <section className="history-section history-section--timeline">
           <h3>Timeline</h3>
-          {timeline.map((item) => renderEntry(item, false))}
+          {timeline.map((entry) => renderEntry(entry, false))}
         </section>
       </div>
     </aside>

@@ -671,4 +671,14 @@ export class GpuRenderer {
     gl.deleteVertexArray(this.vao)
     gl.deleteProgram(this.program)
   }
+
+  /**
+   * Dispose and free the WebGL context immediately instead of waiting for GC.
+   * Browsers cap live contexts and evict the oldest (usually the main viewport).
+   * Only for throwaway canvases: a canvas whose context was lost can't render again.
+   */
+  disposeAndReleaseContext(): void {
+    this.dispose()
+    this.gl.getExtension('WEBGL_lose_context')?.loseContext()
+  }
 }

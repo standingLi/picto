@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { useEditorStore, type HistoryEntry } from '../state/editsStore'
+import { useShallow } from 'zustand/react/shallow'
+import { compareCandidates, useEditorStore, type HistoryEntry } from '../state/editsStore'
 import { useHistoryThumbnails } from './useHistoryThumbnails'
 
 function HistorySelect({
@@ -10,15 +11,14 @@ function HistorySelect({
   thumbnails,
 }: {
   history: HistoryEntry[]
-  value: number
-  onChange: (index: number) => void
+  value: number | null
+  onChange: (id: number) => void
   ariaLabel: string
   thumbnails: Map<number, string>
 }) {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
-  const safeValue = Math.min(value, Math.max(0, history.length - 1))
-  const selected = history[safeValue]
+  const selected = history.find((entry) => entry.id === value) ?? history[0]
   const options = history
     .map((entry, index) => ({ entry, index }))
     .sort(
@@ -52,20 +52,20 @@ function HistorySelect({
         aria-haspopup="listbox"
         aria-expanded={open}
       >
-        <span>{safeValue === 0 ? 'Original' : (selected?.label ?? 'Select')}</span>
+        <span>{selected?.label ?? 'Select'}</span>
         <svg width="10" height="6" viewBox="0 0 10 6" fill="none" aria-hidden="true">
           <path d="m1 1 4 4 4-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       </button>
       {open && (
         <div className="compare-select__menu" role="listbox" aria-label={ariaLabel}>
-          {options.map(({ entry, index }, optionIndex) => (
+          {options.map(({ entry }, optionIndex) => (
             <button
               key={entry.id}
               type="button"
               role="option"
-              aria-selected={index === safeValue}
-              className={`compare-select__option${index === safeValue ? ' is-selected' : ''}${
+              aria-selected={entry === selected}
+              className={`compare-select__option${entry === selected ? ' is-selected' : ''}${
                 optionIndex > 0 &&
                 options[optionIndex - 1]?.entry.bookmarked &&
                 !entry.bookmarked
@@ -73,7 +73,7 @@ function HistorySelect({
                   : ''
               }`}
               onClick={() => {
-                onChange(index)
+                onChange(entry.id)
                 setOpen(false)
               }}
             >
@@ -91,11 +91,11 @@ function HistorySelect({
                     <path d="M2 1.25h8a.75.75 0 0 1 .75.75v10.5L6 9.65 1.25 12.5V2A.75.75 0 0 1 2 1.25Z" />
                   </svg>
                 )}
-                <span>{index === 0 ? 'Original' : entry.label}</span>
+                <span>{entry.label}</span>
               </span>
               <span className="compare-select__option-meta">
                 <time>{formatTime(entry.timestamp)}</time>
-                {index === safeValue && <span className="compare-select__check">✓</span>}
+                {entry === selected && <span className="compare-select__check">✓</span>}
               </span>
             </button>
           ))}
@@ -115,13 +115,13 @@ function formatTime(timestamp: number): string {
 
 export function CompareToolbar() {
   const enabled = useEditorStore((state) => state.compareEnabled)
-  const history = useEditorStore((state) => state.history)
-  const historyIndex = useEditorStore((state) => state.compareHistoryIndex)
-  const secondHistoryIndex = useEditorStore((state) => state.compareSecondHistoryIndex)
+  const history = useEditorStore(useShallow(compareCandidates))
+  const entryId = useEditorStore((state) => state.compareEntryId)
+  const secondEntryId = useEditorStore((state) => state.compareSecondEntryId)
   const sideCount = useEditorStore((state) => state.compareSideCount)
   const setEnabled = useEditorStore((state) => state.setCompareEnabled)
-  const setHistoryIndex = useEditorStore((state) => state.setCompareHistoryIndex)
-  const setSecondHistoryIndex = useEditorStore((state) => state.setCompareSecondHistoryIndex)
+  const setEntryId = useEditorStore((state) => state.setCompareEntryId)
+  const setSecondEntryId = useEditorStore((state) => state.setCompareSecondEntryId)
   const setSideCount = useEditorStore((state) => state.setCompareSideCount)
   const thumbnails = useHistoryThumbnails(history, enabled)
 
@@ -161,8 +161,8 @@ export function CompareToolbar() {
         <span className="compare-toolbar__label">A</span>
         <HistorySelect
           history={history}
-          value={historyIndex}
-          onChange={setHistoryIndex}
+          value={entryId}
+          onChange={setEntryId}
           ariaLabel="Comparison state"
           thumbnails={thumbnails}
         />
@@ -171,8 +171,8 @@ export function CompareToolbar() {
             <span className="compare-toolbar__label">B</span>
             <HistorySelect
               history={history}
-              value={secondHistoryIndex}
-              onChange={setSecondHistoryIndex}
+              value={secondEntryId}
+              onChange={setSecondEntryId}
               ariaLabel="Second comparison state"
               thumbnails={thumbnails}
             />

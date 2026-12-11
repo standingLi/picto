@@ -1,39 +1,28 @@
-import { useEffect, useState } from 'react'
-import { GpuRenderer } from '../gpu/renderer'
+import { useEffect, useMemo, useState } from 'react'
+import { getThumbnail, renderMissingThumbnails } from '../gpu/thumbnails'
 import { useEditorStore, type HistoryEntry } from '../state/editsStore'
 
-export function useHistoryThumbnails(history: HistoryEntry[], enabled: boolean) {
+/** Thumbnail data URLs for the bookmarked entries, keyed by entry id. */
+export function useHistoryThumbnails(entries: HistoryEntry[], enabled: boolean) {
   const image = useEditorStore((state) => state.image)
-  const [thumbnails, setThumbnails] = useState<Map<number, string>>(() => new Map())
-
-  useEffect(() => {
-    setThumbnails(new Map())
-  }, [image])
+  // Bumped after a render pass so the memo below re-reads the shared cache.
+  const [version, setVersion] = useState(0)
+  const bookmarked = useMemo(() => entries.filter((entry) => entry.bookmarked), [entries])
 
   useEffect(() => {
     if (!enabled || !image) return
-    const missing = history.filter((entry) => entry.bookmarked && !thumbnails.has(entry.id))
-    if (missing.length === 0) return
-
-    const canvas = document.createElement('canvas')
-    let renderer: GpuRenderer | null = null
-    try {
-      renderer = new GpuRenderer(canvas)
-      renderer.setImage(image.data, image.width, image.height)
-      const generated = new Map(thumbnails)
-      for (const entry of missing) {
-        renderer.setCubeLut(entry.snapshot.cubeLut)
-        renderer.setSliderTune(entry.snapshot.sliderTune)
-        renderer.render(entry.snapshot.edits, { width: 112, height: 72 })
-        generated.set(entry.id, canvas.toDataURL('image/jpeg', 0.8))
-      }
-      setThumbnails(generated)
-    } catch {
-      // Keep history controls usable when WebGL thumbnail generation is unavailable.
-    } finally {
-      renderer?.dispose()
+    if (renderMissingThumbnails(image, bookmarked.map((entry) => entry.snapshot))) {
+      setVersion((v) => v + 1)
     }
-  }, [enabled, history, image, thumbnails])
+  }, [bookmarked, enabled, image])
 
-  return thumbnails
+  return useMemo(() => {
+    void version
+    const map = new Map<number, string>()
+    for (const entry of bookmarked) {
+      const url = getThumbnail(entry.snapshot)
+      if (url) map.set(entry.id, url)
+    }
+    return map
+  }, [bookmarked, version])
 }

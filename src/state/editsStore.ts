@@ -61,11 +61,14 @@ interface EditorState {
   sliderTune: SliderTuneState
   history: HistoryEntry[]
   historyIndex: number
+  /** Bookmarked states. Kept apart from `history` so they survive undo-branching and the cap. */
+  bookmarks: HistoryEntry[]
   compareEnabled: boolean
   compareMode: CompareMode
   compareSplitOrientation: CompareSplitOrientation
-  compareHistoryIndex: number
-  compareSecondHistoryIndex: number
+  /** Entry ids (history or bookmark) shown as compare references; null means Original. */
+  compareEntryId: number | null
+  compareSecondEntryId: number | null
   compareSideCount: 2 | 3
   comparePosition: number
 
@@ -90,12 +93,14 @@ interface EditorState {
   undo: () => void
   redo: () => void
   restoreHistory: (index: number) => void
+  /** Jump to a history entry, or re-apply a bookmark whose entry left the history. */
+  restoreEntry: (id: number) => void
   toggleHistoryBookmark: (id: number) => void
   setCompareEnabled: (enabled: boolean) => void
   setCompareMode: (mode: CompareMode) => void
   setCompareSplitOrientation: (orientation: CompareSplitOrientation) => void
-  setCompareHistoryIndex: (index: number) => void
-  setCompareSecondHistoryIndex: (index: number) => void
+  setCompareEntryId: (id: number) => void
+  setCompareSecondEntryId: (id: number) => void
   setCompareSideCount: (count: 2 | 3) => void
   setComparePosition: (position: number) => void
 }
@@ -105,6 +110,27 @@ function clampZoom(zoom: number): number {
 }
 
 let historyId = 0
+
+const MAX_HISTORY = 120
+const MERGE_WINDOW_MS = 700
+const ORIGINAL_MERGE_KEY = 'original'
+
+/** Find an entry by id in the history, falling back to bookmarks. */
+export function findEntry(
+  state: Pick<EditorState, 'history' | 'bookmarks'>,
+  id: number | null,
+): HistoryEntry | undefined {
+  if (id == null) return state.history[0]
+  return state.history.find((e) => e.id === id) ?? state.bookmarks.find((e) => e.id === id)
+}
+
+/** History entries plus bookmarks whose entry has left the history. */
+export function compareCandidates(
+  state: Pick<EditorState, 'history' | 'bookmarks'>,
+): HistoryEntry[] {
+  const inHistory = new Set(state.history.map((e) => e.id))
+  return [...state.history, ...state.bookmarks.filter((b) => !inHistory.has(b.id))]
+}
 
 function cloneEdits(edits: EditParams): EditParams {
   return structuredClone(edits)
@@ -178,8 +204,10 @@ function recordHistory(
     state.historyIndex === state.history.length - 1 &&
     last &&
     last.mergeKey === mergeKey &&
-    last.label !== 'Original' &&
-    now - last.timestamp < 700
+    last.mergeKey !== ORIGINAL_MERGE_KEY &&
+    // A bookmark pins its snapshot; never rewrite it.
+    !last.bookmarked &&
+    now - last.timestamp < MERGE_WINDOW_MS
   ) {
     const history = [...base]
     history[history.length - 1] = { ...last, timestamp: now, snapshot }
@@ -188,7 +216,9 @@ function recordHistory(
   const history = [
     ...base,
     { id: ++historyId, label, timestamp: now, snapshot, mergeKey, bookmarked: false },
-  ].slice(-120)
+  ]
+  // Over the cap, drop the oldest edits but always keep Original at index 0.
+  if (history.length > MAX_HISTORY) history.splice(1, history.length - MAX_HISTORY)
   return { history, historyIndex: history.length - 1 }
 }
 
@@ -210,11 +240,12 @@ export const useEditorStore = create<EditorState>((set) => ({
   sliderTune: createDefaultSliderTune(),
   history: [],
   historyIndex: -1,
+  bookmarks: [],
   compareEnabled: false,
   compareMode: 'side-by-side',
   compareSplitOrientation: 'left-right',
-  compareHistoryIndex: 0,
-  compareSecondHistoryIndex: 0,
+  compareEntryId: null,
+  compareSecondEntryId: null,
   compareSideCount: 2,
   comparePosition: 50,
 
@@ -239,6 +270,7 @@ export const useEditorStore = create<EditorState>((set) => ({
       const keys = Object.keys(edits).filter(
         (key) => edits[key as keyof EditParams] !== state.edits[key as keyof EditParams],
       )
+      if (keys.length === 0) return {}
       const { label, mergeKey } = editLabel(keys)
       return {
         edits,
@@ -276,7 +308,7 @@ export const useEditorStore = create<EditorState>((set) => ({
     const sliderTune = createDefaultSliderTune()
     const snapshot = snapshotFrom(edits, sliderTune, 'free', null, null)
     const history = image
-      ? [{ id: ++historyId, label: 'Original', timestamp: Date.now(), snapshot, mergeKey: 'original', bookmarked: false }]
+      ? [{ id: ++historyId, label: 'Original', timestamp: Date.now(), snapshot, mergeKey: ORIGINAL_MERGE_KEY, bookmarked: false }]
       : []
     set({
       image,
@@ -294,9 +326,10 @@ export const useEditorStore = create<EditorState>((set) => ({
       sidebarCollapsed: image == null,
       history,
       historyIndex: history.length - 1,
+      bookmarks: [],
       compareEnabled: false,
-      compareHistoryIndex: 0,
-      compareSecondHistoryIndex: 0,
+      compareEntryId: null,
+      compareSecondEntryId: null,
     })
   },
 
@@ -399,18 +432,38 @@ export const useEditorStore = create<EditorState>((set) => ({
       const entry = state.history[safeIndex]
       return entry ? { ...restoreSnapshot(entry.snapshot), historyIndex: safeIndex } : {}
     }),
+  restoreEntry: (id) =>
+    set((state) => {
+      const index = state.history.findIndex((e) => e.id === id)
+      if (index >= 0) {
+        return { ...restoreSnapshot(state.history[index]!.snapshot), historyIndex: index }
+      }
+      const bookmark = state.bookmarks.find((e) => e.id === id)
+      if (!bookmark) return {}
+      return {
+        ...restoreSnapshot(bookmark.snapshot),
+        ...recordHistory(state, bookmark.snapshot, `Restore ${bookmark.label}`, `restore-${id}`),
+      }
+    }),
   toggleHistoryBookmark: (id) =>
-    set((state) => ({
-      history: state.history.map((entry) =>
-        entry.id === id ? { ...entry, bookmarked: !entry.bookmarked } : entry,
-      ),
-    })),
+    set((state) => {
+      const wasBookmarked = state.bookmarks.some((e) => e.id === id)
+      const history = state.history.map((entry) =>
+        entry.id === id ? { ...entry, bookmarked: !wasBookmarked } : entry,
+      )
+      if (wasBookmarked) {
+        return { history, bookmarks: state.bookmarks.filter((e) => e.id !== id) }
+      }
+      const entry = history.find((e) => e.id === id)
+      if (!entry) return {}
+      return { history, bookmarks: [...state.bookmarks, entry] }
+    }),
   setCompareEnabled: (compareEnabled) =>
     set(compareEnabled ? { compareEnabled, compareMode: 'side-by-side' } : { compareEnabled }),
   setCompareMode: (compareMode) => set({ compareMode }),
   setCompareSplitOrientation: (compareSplitOrientation) => set({ compareSplitOrientation }),
-  setCompareHistoryIndex: (compareHistoryIndex) => set({ compareHistoryIndex }),
-  setCompareSecondHistoryIndex: (compareSecondHistoryIndex) => set({ compareSecondHistoryIndex }),
+  setCompareEntryId: (compareEntryId) => set({ compareEntryId }),
+  setCompareSecondEntryId: (compareSecondEntryId) => set({ compareSecondEntryId }),
   setCompareSideCount: (compareSideCount) => set({ compareSideCount }),
   setComparePosition: (comparePosition) =>
     set({ comparePosition: Math.min(95, Math.max(5, comparePosition)) }),

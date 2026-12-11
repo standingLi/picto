@@ -3,7 +3,7 @@ import { displaySize } from '../editor/crop'
 import { orientedSize, outputUvToSource, type RotateDeg } from '../editor/rotate'
 import { GpuRenderer } from '../gpu/renderer'
 import { eyedropperToTempTint } from '../gpu/wbKelvin'
-import { MAX_ZOOM, MIN_ZOOM, useEditorStore } from '../state/editsStore'
+import { findEntry, MAX_ZOOM, MIN_ZOOM, useEditorStore } from '../state/editsStore'
 import { CropOverlay } from './CropOverlay'
 
 type Props = {
@@ -120,15 +120,15 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
   const compareEnabled = useEditorStore((s) => s.compareEnabled)
   const compareMode = useEditorStore((s) => s.compareMode)
   const compareSplitOrientation = useEditorStore((s) => s.compareSplitOrientation)
-  const compareHistoryIndex = useEditorStore((s) => s.compareHistoryIndex)
-  const compareSecondHistoryIndex = useEditorStore((s) => s.compareSecondHistoryIndex)
   const compareSideCount = useEditorStore((s) => s.compareSideCount)
   const comparePosition = useEditorStore((s) => s.comparePosition)
   const setComparePosition = useEditorStore((s) => s.setComparePosition)
-  const history = useEditorStore((s) => s.history)
-  const compareSnapshot = history[compareHistoryIndex]?.snapshot ?? history[0]?.snapshot
-  const secondCompareSnapshot =
-    history[compareSecondHistoryIndex]?.snapshot ?? history[0]?.snapshot
+  const compareSnapshot = useEditorStore(
+    (s) => (findEntry(s, s.compareEntryId) ?? s.history[0])?.snapshot,
+  )
+  const secondCompareSnapshot = useEditorStore(
+    (s) => (findEntry(s, s.compareSecondEntryId) ?? s.history[0])?.snapshot,
+  )
   const cropMode = activePanel === 'crop' && !sidebarCollapsed && !compareEnabled
   const contentGutter = useContentGutter()
   const gutterRef = useRef(contentGutter)
@@ -217,6 +217,13 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
+    const onContextLost = (event: Event) => {
+      event.preventDefault()
+      useEditorStore
+        .getState()
+        .setError('The GPU reset and the preview stopped. Reload the page to keep editing.')
+    }
+    canvas.addEventListener('webglcontextlost', onContextLost)
     try {
       const renderer = new GpuRenderer(canvas)
       rendererRef.current = renderer
@@ -229,6 +236,7 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       useEditorStore.getState().setError(err instanceof Error ? err.message : String(err))
     }
     return () => {
+      canvas.removeEventListener('webglcontextlost', onContextLost)
       rendererRef.current?.dispose()
       rendererRef.current = null
     }
