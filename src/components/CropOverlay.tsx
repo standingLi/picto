@@ -20,6 +20,7 @@ type Props = {
 }
 
 const HANDLES: CropHandle[] = ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']
+const EDGES: CropHandle[] = ['n', 's', 'e', 'w']
 
 function letterbox(
   viewW: number,
@@ -131,6 +132,14 @@ export function CropOverlay({
         onPointerDown={(e) => begin('move', e)}
       >
         <span className="crop-overlay__grid" aria-hidden="true" />
+        {EDGES.map((edge) => (
+          <span
+            key={`edge-${edge}`}
+            className={`crop-overlay__edge crop-overlay__edge--${edge}`}
+            aria-hidden="true"
+            onPointerDown={(e) => begin(edge, e)}
+          />
+        ))}
         {HANDLES.map((h) => (
           <button
             key={h}

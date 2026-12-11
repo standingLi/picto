@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { applyCropAspect, CROP_ASPECTS, FULL_CROP, isFullCrop } from '../../editor/crop'
 import {
   isIdentityRotate,
@@ -14,8 +15,29 @@ export function CropPanel() {
   const image = useEditorStore((s) => s.image)
   const edits = useEditorStore((s) => s.edits)
   const setEdits = useEditorStore((s) => s.setEdits)
+  const setActivePanel = useEditorStore((s) => s.setActivePanel)
   const cropAspect = useEditorStore((s) => s.cropAspect)
   const setCropAspect = useEditorStore((s) => s.setCropAspect)
+
+  useEffect(() => {
+    const confirmCrop = (event: KeyboardEvent) => {
+      const focusedButton = event.target instanceof HTMLButtonElement ? event.target : null
+      if (
+        event.key !== 'Enter' ||
+        event.metaKey ||
+        event.ctrlKey ||
+        event.altKey ||
+        (focusedButton !== null && !focusedButton.classList.contains('tabs__btn'))
+      ) {
+        return
+      }
+      event.preventDefault()
+      setActivePanel('basic')
+    }
+
+    window.addEventListener('keydown', confirmCrop)
+    return () => window.removeEventListener('keydown', confirmCrop)
+  }, [setActivePanel])
 
   if (!image) {
     return (
@@ -42,7 +64,6 @@ export function CropPanel() {
 
   return (
     <div className="panel-body">
-      <p className="hint">Drag the frame on the photo. Rotate or straighten here; the crop stays on the same pixels.</p>
       <div className="crop-size">
         {size.width} × {size.height}
         {full ? ' · full frame' : ''}
@@ -101,9 +122,17 @@ export function CropPanel() {
             type="button"
             className={`crop-aspect${cropAspect === a.id ? ' is-active' : ''}`}
             onClick={() => {
-              setCropAspect(a.id)
-              if (a.id !== 'free') {
-                setEdits({ crop: applyCropAspect(edits.crop, a.id, orient.width, orient.height) })
+              const nextAspect = a.id !== 'free' && cropAspect === a.id ? 'free' : a.id
+              setCropAspect(nextAspect)
+              if (nextAspect !== 'free') {
+                setEdits({
+                  crop: applyCropAspect(
+                    edits.crop,
+                    nextAspect,
+                    orient.width,
+                    orient.height,
+                  ),
+                })
               }
             }}
           >
@@ -111,27 +140,39 @@ export function CropPanel() {
           </button>
         ))}
       </div>
+      <div className="crop-reset-row">
+        <button
+          type="button"
+          className="btn btn--ghost crop-reset"
+          disabled={full}
+          onClick={() => {
+            setEdits({ crop: { ...FULL_CROP } })
+            setCropAspect('free')
+          }}
+        >
+          <ResetCropIcon />
+          Reset crop
+        </button>
+        <button
+          type="button"
+          className="btn btn--ghost crop-reset"
+          disabled={identityRotate}
+          onClick={() => {
+            const next = setRotate(rotate, 0, edits.crop)
+            setEdits({ ...next, straighten: 0 })
+          }}
+        >
+          <RotateIcon dir="left" />
+          Reset rotate
+        </button>
+      </div>
       <button
         type="button"
-        className="btn btn--ghost crop-reset"
-        disabled={full}
-        onClick={() => {
-          setEdits({ crop: { ...FULL_CROP } })
-          setCropAspect('free')
-        }}
+        className="btn btn--primary crop-confirm"
+        aria-keyshortcuts="Enter"
+        onClick={() => setActivePanel('basic')}
       >
-        Reset crop
-      </button>
-      <button
-        type="button"
-        className="btn btn--ghost crop-reset"
-        disabled={identityRotate}
-        onClick={() => {
-          const next = setRotate(rotate, 0, edits.crop)
-          setEdits({ ...next, straighten: 0 })
-        }}
-      >
-        Reset rotate
+        Confirm crop
       </button>
     </div>
   )
@@ -148,6 +189,15 @@ function RotateIcon({ dir }: { dir: 'left' | 'right' }) {
         strokeLinecap="round"
       />
       <path d="M8 1.5 10.2 4.2 7.2 5.6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+function ResetCropIcon() {
+  return (
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M5 2v9a1 1 0 0 0 1 1h8M2 5h9a1 1 0 0 1 1 1v8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+      <path d="M2 2v3h3M14 14h-3v-3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }

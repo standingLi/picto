@@ -225,13 +225,12 @@ export async function decodeRawBuffer(
   onProgress: (p: LoadProgress) => void,
 ): Promise<DecodedImage> {
 
-  const halfSize = buffer.byteLength > 8_000_000
   const raw = new LibRaw()
 
   try {
     onProgress({ stage: 'decoding', message: 'Opening RAW…', percent: 15 })
     await raw.open(new Uint8Array(buffer), {
-      halfSize,
+      halfSize: false,
       useCameraWb: true,
       useCameraMatrix: 1,
       outputColor: 1, // sRGB

@@ -4,6 +4,7 @@ import { isTauri, saveImageFile } from '../platform/tauri'
 import { isFullCrop } from '../editor/crop'
 import { isIdentityRotate, outputPixelSize, type RotateDeg } from '../editor/rotate'
 import { useEditorStore } from '../state/editsStore'
+import { SliderControl } from './SliderControl'
 
 type Props = {
   open: boolean
@@ -93,20 +94,16 @@ export function ExportDialog({ open, onClose, rendererRef }: Props) {
           </select>
         </label>
         {format === 'jpeg' && (
-          <label className="slider">
-            <span className="slider__meta">
-              <span className="slider__label">Quality</span>
-              <span className="slider__value">{Math.round(quality * 100)}</span>
-            </span>
-            <input
-              type="range"
-              min={0.5}
-              max={1}
-              step={0.01}
-              value={quality}
-              onChange={(e) => setQuality(Number(e.target.value))}
-            />
-          </label>
+          <SliderControl
+            label="Quality"
+            min={0.5}
+            max={1}
+            step={0.01}
+            value={quality}
+            format={(value) => String(Math.round(value * 100))}
+            resetValue={0.92}
+            onChange={setQuality}
+          />
         )}
         {error && <p className="error">{error}</p>}
         <div className="modal__actions">

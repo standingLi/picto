@@ -21,6 +21,12 @@ export interface HslBand {
   hue: number
   sat: number
   lum: number
+  /** Target hue center in degrees. */
+  center: number
+  /** Full target hue width in degrees. */
+  width: number
+  /** Edge transition softness, 0–100. */
+  softness: number
 }
 
 export interface ColorWheel {
@@ -40,6 +46,10 @@ export interface ColorGrading {
   globalLum: number
   balance: number
   blending: number
+  /** Luminance percentage where the shadows zone tapers out. */
+  shadowEnd: number
+  /** Luminance percentage where the highlights zone begins. */
+  highlightStart: number
 }
 
 export type HslState = Record<HueBand, HslBand>
@@ -97,9 +107,30 @@ export const HUE_BAND_LABELS: Record<HueBand, string> = {
   magentas: 'Magentas',
 }
 
+export const DEFAULT_HSL_RANGES: Record<HueBand, { center: number; width: number }> = {
+  reds: { center: 0, width: 60 },
+  oranges: { center: 30, width: 60 },
+  yellows: { center: 60, width: 80 },
+  greens: { center: 120, width: 100 },
+  aquas: { center: 180, width: 80 },
+  blues: { center: 240, width: 80 },
+  purples: { center: 270, width: 60 },
+  magentas: { center: 300, width: 60 },
+}
+
 function defaultHsl(): HslState {
   return Object.fromEntries(
-    HUE_BANDS.map((band) => [band, { hue: 0, sat: 0, lum: 0 }]),
+    HUE_BANDS.map((band) => [
+      band,
+      {
+        hue: 0,
+        sat: 0,
+        lum: 0,
+        center: DEFAULT_HSL_RANGES[band].center,
+        width: DEFAULT_HSL_RANGES[band].width,
+        softness: 100,
+      },
+    ]),
   ) as HslState
 }
 
@@ -142,6 +173,8 @@ export function createDefaultEdits(): EditParams {
       globalLum: 0,
       balance: 0,
       blending: 50,
+      shadowEnd: 45,
+      highlightStart: 55,
     },
     lutStrength: 100,
     crop: { ...FULL_CROP },

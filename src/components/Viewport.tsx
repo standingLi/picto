@@ -15,6 +15,35 @@ type Props = {
 const INSPECTOR_WIDTH = 280
 const INSPECTOR_INSET = 24
 const NARROW_MQ = '(max-width: 860px)'
+const PARALLEL_GAP = 40
+
+type ParallelLayoutItem = {
+  left: number
+  width: number
+}
+
+function createParallelLayout(
+  viewWidth: number,
+  viewHeight: number,
+  contentGutter: number,
+  sizes: { width: number; height: number }[],
+): ParallelLayoutItem[] {
+  if (sizes.length === 0) return []
+  const availableWidth = Math.max(1, viewWidth - contentGutter)
+  const gapTotal = PARALLEL_GAP * Math.max(0, sizes.length - 1)
+  const naturalWidth = sizes.reduce((sum, size) => sum + size.width, 0)
+  const widthScale = Math.max(0.0001, (availableWidth - gapTotal) / naturalWidth)
+  const heightScale = Math.min(...sizes.map((size) => viewHeight / size.height))
+  const scale = Math.min(widthScale, heightScale)
+  const groupWidth = naturalWidth * scale + gapTotal
+  let left = (availableWidth - groupWidth) / 2
+
+  return sizes.map((size) => {
+    const item = { left, width: size.width * scale }
+    left += item.width + PARALLEL_GAP
+    return item
+  })
+}
 
 function useContentGutter(): number {
   const sidebarCollapsed = useEditorStore((s) => s.sidebarCollapsed)
@@ -68,6 +97,9 @@ function fitScale(viewW: number, viewH: number, imgW: number, imgH: number): num
 
 export function Viewport({ rendererRef, onEmptyOpen }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  const compareCanvasRef = useRef<HTMLCanvasElement>(null)
+  const compareRendererRef = useRef<GpuRenderer | null>(null)
+  const secondCompareCanvasRef = useRef<HTMLCanvasElement>(null)
   const wrapRef = useRef<HTMLDivElement>(null)
   const image = useEditorStore((s) => s.image)
   const edits = useEditorStore((s) => s.edits)
@@ -85,7 +117,19 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
   const activePanel = useEditorStore((s) => s.activePanel)
   const cropAspect = useEditorStore((s) => s.cropAspect)
   const sidebarCollapsed = useEditorStore((s) => s.sidebarCollapsed)
-  const cropMode = activePanel === 'crop' && !sidebarCollapsed
+  const compareEnabled = useEditorStore((s) => s.compareEnabled)
+  const compareMode = useEditorStore((s) => s.compareMode)
+  const compareSplitOrientation = useEditorStore((s) => s.compareSplitOrientation)
+  const compareHistoryIndex = useEditorStore((s) => s.compareHistoryIndex)
+  const compareSecondHistoryIndex = useEditorStore((s) => s.compareSecondHistoryIndex)
+  const compareSideCount = useEditorStore((s) => s.compareSideCount)
+  const comparePosition = useEditorStore((s) => s.comparePosition)
+  const setComparePosition = useEditorStore((s) => s.setComparePosition)
+  const history = useEditorStore((s) => s.history)
+  const compareSnapshot = history[compareHistoryIndex]?.snapshot ?? history[0]?.snapshot
+  const secondCompareSnapshot =
+    history[compareSecondHistoryIndex]?.snapshot ?? history[0]?.snapshot
+  const cropMode = activePanel === 'crop' && !sidebarCollapsed && !compareEnabled
   const contentGutter = useContentGutter()
   const gutterRef = useRef(contentGutter)
   gutterRef.current = contentGutter
@@ -191,6 +235,24 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
   }, [rendererRef])
 
   useEffect(() => {
+    const canvas = compareCanvasRef.current
+    if (!canvas) return
+    try {
+      compareRendererRef.current = new GpuRenderer(canvas)
+      const existing = useEditorStore.getState().image
+      if (existing) {
+        compareRendererRef.current.setImage(existing.data, existing.width, existing.height)
+      }
+    } catch (err) {
+      useEditorStore.getState().setError(err instanceof Error ? err.message : String(err))
+    }
+    return () => {
+      compareRendererRef.current?.dispose()
+      compareRendererRef.current = null
+    }
+  }, [])
+
+  useEffect(() => {
     const renderer = rendererRef.current
     if (!renderer || !image) return
     try {
@@ -199,6 +261,16 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       useEditorStore.getState().setError(err instanceof Error ? err.message : String(err))
     }
   }, [image, rendererRef])
+
+  useEffect(() => {
+    const renderer = compareRendererRef.current
+    if (!renderer || !image) return
+    try {
+      renderer.setImage(image.data, image.width, image.height)
+    } catch (err) {
+      useEditorStore.getState().setError(err instanceof Error ? err.message : String(err))
+    }
+  }, [image])
 
   useEffect(() => {
     rendererRef.current?.setCubeLut(cubeLut)
@@ -210,6 +282,8 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
 
   useEffect(() => {
     const renderer = rendererRef.current
+    const compareRenderer = compareRendererRef.current
+    const secondCompareCanvas = secondCompareCanvasRef.current
     const wrap = wrapRef.current
     if (!renderer || !image || !wrap) return
 
@@ -219,20 +293,113 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       setViewSize({ w: rect.width, h: rect.height })
       const w = Math.max(1, Math.floor(rect.width * dpr))
       const h = Math.max(1, Math.floor(rect.height * dpr))
+      const view = {
+        zoom,
+        panX: panX * dpr,
+        panY: panY * dpr,
+        originX: ((rect.width - contentGutter) / 2) * dpr,
+        originY: h / 2,
+      }
+      const sideBySide = Boolean(
+        compareEnabled && compareMode === 'side-by-side' && compareSnapshot,
+      )
+      const parallelEdits = sideBySide && compareSnapshot
+        ? compareSideCount === 3 && secondCompareSnapshot
+          ? [compareSnapshot.edits, secondCompareSnapshot.edits, edits]
+          : [compareSnapshot.edits, edits]
+        : []
+      const parallelLayout = createParallelLayout(
+        rect.width,
+        rect.height,
+        contentGutter,
+        parallelEdits.map((entry) =>
+          displaySize(
+            image.width,
+            image.height,
+            entry.crop,
+            false,
+            (entry.rotate ?? 0) as RotateDeg,
+          ),
+        ),
+      )
+      const currentLayout = parallelLayout.at(-1)
       renderer.render(edits, {
         bypass: showBefore,
         width: w,
         height: h,
-        padRight: Math.round(contentGutter * dpr),
+        box:
+          sideBySide && currentLayout
+            ? { left: currentLayout.left * dpr, width: currentLayout.width * dpr }
+            : { left: 0, width: (rect.width - contentGutter) * dpr },
+        view,
         applyCrop: !cropMode,
       })
+      if (compareEnabled && compareSnapshot && compareRenderer) {
+        const referenceOptions = {
+          width: w,
+          height: h,
+          box:
+            sideBySide && parallelLayout[0]
+              ? {
+                  left: parallelLayout[0].left * dpr,
+                  width: parallelLayout[0].width * dpr,
+                }
+              : { left: 0, width: (rect.width - contentGutter) * dpr },
+          view,
+          applyCrop: true,
+        }
+
+        if (
+          sideBySide &&
+          compareSideCount === 3 &&
+          secondCompareSnapshot &&
+          secondCompareCanvas &&
+          parallelLayout[1]
+        ) {
+          compareRenderer.setCubeLut(secondCompareSnapshot.cubeLut)
+          compareRenderer.setSliderTune(secondCompareSnapshot.sliderTune)
+          compareRenderer.render(secondCompareSnapshot.edits, {
+            ...referenceOptions,
+            box: {
+              left: parallelLayout[1].left * dpr,
+              width: parallelLayout[1].width * dpr,
+            },
+          })
+          secondCompareCanvas.width = w
+          secondCompareCanvas.height = h
+          const context = secondCompareCanvas.getContext('2d')
+          context?.drawImage(compareRenderer.canvas, 0, 0, w, h)
+        }
+
+        compareRenderer.setCubeLut(compareSnapshot.cubeLut)
+        compareRenderer.setSliderTune(compareSnapshot.sliderTune)
+        compareRenderer.render(compareSnapshot.edits, {
+          ...referenceOptions,
+        })
+      }
     }
 
     draw()
     const ro = new ResizeObserver(draw)
     ro.observe(wrap)
     return () => ro.disconnect()
-  }, [image, edits, showBefore, rendererRef, contentGutter, sliderTune, cropMode])
+  }, [
+    image,
+    edits,
+    showBefore,
+    rendererRef,
+    contentGutter,
+    sliderTune,
+    cropMode,
+    compareEnabled,
+    compareMode,
+    compareSnapshot,
+    secondCompareSnapshot,
+    compareSideCount,
+    zoom,
+    panX,
+    panY,
+  ])
 
   // Non-passive wheel: pinch/ctrl = zoom, two-finger scroll / mouse wheel = pan.
   useEffect(() => {
@@ -356,11 +523,82 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
 
   useEffect(() => {
     resetView()
-  }, [cropMode, edits.rotate, resetView])
+  }, [edits.rotate, resetView])
 
   useEffect(() => {
     if (cropMode) setEyedropperActive(false)
   }, [cropMode, setEyedropperActive])
+
+  const compareWidth = Math.max(1, viewSize.w - contentGutter)
+  const compareOriginX = compareWidth / 2
+  const compareSplitX = compareWidth * (comparePosition / 100)
+  const compareSplitScreenX =
+    compareOriginX + (compareSplitX - compareOriginX) * zoom + panX
+  const compareOriginY = viewSize.h / 2
+  const compareSplitY = viewSize.h * (comparePosition / 100)
+  const compareSplitScreenY =
+    compareOriginY + (compareSplitY - compareOriginY) * zoom + panY
+  const parallelEdits =
+    compareEnabled && compareMode === 'side-by-side' && compareSnapshot
+      ? compareSideCount === 3 && secondCompareSnapshot
+        ? [compareSnapshot.edits, secondCompareSnapshot.edits, edits]
+        : [compareSnapshot.edits, edits]
+      : []
+  const parallelSizes = image
+    ? parallelEdits.map((entry) =>
+        displaySize(
+          image.width,
+          image.height,
+          entry.crop,
+          false,
+          (entry.rotate ?? 0) as RotateDeg,
+        ),
+      )
+    : []
+  const parallelLayout = createParallelLayout(
+    viewSize.w,
+    viewSize.h,
+    contentGutter,
+    parallelSizes,
+  )
+  const frameFor = (
+    targetEdits: typeof edits,
+    column: number,
+  ): { left: number; top: number; width: number; height: number } | null => {
+    if (!image) return null
+    const layout = parallelLayout[column]
+    if (!layout) return null
+    const size = displaySize(
+      image.width,
+      image.height,
+      targetEdits.crop,
+      false,
+      (targetEdits.rotate ?? 0) as RotateDeg,
+    )
+    const scale = layout.width / size.width
+    const width = layout.width
+    const height = size.height * scale
+    return {
+      left: layout.left,
+      top: (viewSize.h - height) / 2,
+      width,
+      height,
+    }
+  }
+  const referenceFrame = compareSnapshot ? frameFor(compareSnapshot.edits, 0) : null
+  const secondReferenceFrame =
+    compareSideCount === 3 && secondCompareSnapshot
+      ? frameFor(secondCompareSnapshot.edits, 1)
+      : null
+  const currentFrame = frameFor(edits, parallelLayout.length - 1)
+  const frameScreenX = (x: number) =>
+    compareOriginX + (x - compareOriginX) * zoom + panX
+  const frameScreenY = (y: number) =>
+    compareOriginY + (y - compareOriginY) * zoom + panY
+  const clipToFrame = (frame: { left: number; top: number; width: number; height: number }) =>
+    `inset(${frameScreenY(frame.top)}px ${
+      viewSize.w - frameScreenX(frame.left + frame.width)
+    }px ${viewSize.h - frameScreenY(frame.top + frame.height)}px ${frameScreenX(frame.left)}px)`
 
   return (
     <div
@@ -422,6 +660,48 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
       onContextMenu={(e) => e.preventDefault()}
     >
       <div className="viewport__clip">
+        <canvas
+          ref={canvasRef}
+          className={`viewport__canvas${compareEnabled ? ` is-compare-${compareMode}` : ''} is-current`}
+          style={
+            compareEnabled && compareMode === 'side-by-side' && currentFrame
+              ? { clipPath: clipToFrame(currentFrame) }
+              : undefined
+          }
+        />
+        <canvas
+          ref={compareCanvasRef}
+          className={`viewport__canvas viewport__canvas--reference${
+            compareEnabled ? ` is-compare-${compareMode}` : ''
+          }`}
+          style={
+            compareEnabled
+              ? compareMode === 'split'
+                ? compareSplitOrientation === 'left-right'
+                  ? { clipPath: `inset(0 ${viewSize.w - compareSplitScreenX}px 0 0)` }
+                  : { clipPath: `inset(0 0 ${viewSize.h - compareSplitScreenY}px 0)` }
+                : referenceFrame
+                  ? { clipPath: clipToFrame(referenceFrame) }
+                  : undefined
+              : undefined
+          }
+        />
+        <canvas
+          ref={secondCompareCanvasRef}
+          className={`viewport__canvas viewport__canvas--reference viewport__canvas--secondary${
+            compareEnabled && compareMode === 'side-by-side' && compareSideCount === 3
+              ? ' is-compare-side-by-side'
+              : ''
+          }`}
+          style={
+            compareEnabled &&
+            compareMode === 'side-by-side' &&
+            compareSideCount === 3 &&
+            secondReferenceFrame
+              ? { clipPath: clipToFrame(secondReferenceFrame) }
+              : undefined
+          }
+        />
         <div
           className="viewport__stage"
           style={{
@@ -429,7 +709,6 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
             transform: `translate(${panX}px, ${panY}px) scale(${zoom})`,
           }}
         >
-          <canvas ref={canvasRef} className="viewport__canvas" />
           {cropMode && image && (
             <CropOverlay
               crop={edits.crop}
@@ -444,9 +723,115 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
             />
           )}
         </div>
+        {compareEnabled && compareMode === 'split' && (
+          <div
+            className={`compare-divider${
+              compareSplitOrientation === 'top-bottom' ? ' compare-divider--horizontal' : ''
+            }`}
+            style={
+              compareSplitOrientation === 'left-right'
+                ? { left: `${compareSplitScreenX}px` }
+                : { top: `${compareSplitScreenY}px`, right: `${contentGutter}px` }
+            }
+            onPointerDown={(event) => {
+              event.stopPropagation()
+              event.currentTarget.setPointerCapture(event.pointerId)
+            }}
+            onPointerMove={(event) => {
+              if (!event.currentTarget.hasPointerCapture(event.pointerId)) return
+              const rect = wrapRef.current?.getBoundingClientRect()
+              if (!rect) return
+              if (compareSplitOrientation === 'left-right') {
+                const availableWidth = Math.max(1, rect.width - contentGutter)
+                const originX = availableWidth / 2
+                const screenX = event.clientX - rect.left
+                const localX = originX + (screenX - originX - panX) / zoom
+                setComparePosition((localX / availableWidth) * 100)
+              } else {
+                const originY = rect.height / 2
+                const screenY = event.clientY - rect.top
+                const localY = originY + (screenY - originY - panY) / zoom
+                setComparePosition((localY / rect.height) * 100)
+              }
+            }}
+          >
+            <span />
+          </div>
+        )}
+        {compareEnabled && compareMode === 'side-by-side' && (
+          <>
+            {referenceFrame && (
+              <span
+                className="compare-badge compare-badge--frame"
+                style={{
+                  left: `${frameScreenX(referenceFrame.left)}px`,
+                  top: `${Math.max(8, frameScreenY(referenceFrame.top) - 26)}px`,
+                }}
+              >
+                A
+              </span>
+            )}
+            {secondReferenceFrame && (
+              <span
+                className="compare-badge compare-badge--frame"
+                style={{
+                  left: `${frameScreenX(secondReferenceFrame.left)}px`,
+                  top: `${Math.max(8, frameScreenY(secondReferenceFrame.top) - 26)}px`,
+                }}
+              >
+                B
+              </span>
+            )}
+            {currentFrame && (
+              <span
+                className="compare-badge compare-badge--frame"
+                style={{
+                  left: `${frameScreenX(currentFrame.left)}px`,
+                  top: `${Math.max(8, frameScreenY(currentFrame.top) - 26)}px`,
+                }}
+              >
+                Current
+              </span>
+            )}
+          </>
+        )}
+        {compareEnabled && compareMode === 'split' && referenceFrame && currentFrame && (
+          <>
+            <span
+              className="compare-badge compare-badge--frame"
+              style={{
+                left: `${frameScreenX(referenceFrame.left)}px`,
+                top: `${Math.max(8, frameScreenY(referenceFrame.top) - 26)}px`,
+              }}
+            >
+              A
+            </span>
+            <span
+              className="compare-badge compare-badge--frame"
+              style={
+                compareSplitOrientation === 'left-right'
+                  ? {
+                      left: `${Math.max(
+                        frameScreenX(currentFrame.left),
+                        compareSplitScreenX + 8,
+                      )}px`,
+                      top: `${Math.max(8, frameScreenY(currentFrame.top) - 26)}px`,
+                    }
+                  : {
+                      left: `${frameScreenX(currentFrame.left)}px`,
+                      top: `${Math.max(8, compareSplitScreenY + 8)}px`,
+                    }
+              }
+            >
+              Current
+            </span>
+          </>
+        )}
       </div>
 
-      {image && (
+      {showBefore && <span className="viewport__peek-badge">Original</span>}
+
+      {image && !sidebarCollapsed && (
         <div className="viewport__zoom" onPointerDown={(e) => e.stopPropagation()}>
           <button type="button" className="zoom-btn" title="Zoom out" onClick={() => zoomByButton(-1)}>
             −
@@ -476,11 +861,10 @@ export function Viewport({ rendererRef, onEmptyOpen }: Props) {
             onClick={() => onEmptyOpen?.()}
             aria-label="Open an image"
           >
-            <img className="viewport__mark" src="/empty-mark.png" alt="" />
+            <img className="viewport__mark" src="/empty-mark-transparent.png" alt="" />
           </button>
           <div className="viewport__copy">
-            <p className="viewport__brand">Open an image to start editing</p>
-            <p>Drop a file here, or click the icon</p>
+            <p className="viewport__brand">Drop a file here or click the icon to start editing</p>
             <p className="hint">JPEG, PNG, TIFF, CR2, NEF, ARW, DNG, RAF…</p>
           </div>
         </div>

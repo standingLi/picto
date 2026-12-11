@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GpuRenderer } from '../gpu/renderer'
 import { formatCameraSummary, formatCameraTooltip } from '../decode/cameraInfo'
-import { ACCEPT_ATTR, formatLabel, openImageFile } from '../decode/openImage'
+import { ACCEPT_ATTR, openImageFile } from '../decode/openImage'
 import {
   fixTrafficLights,
   isTauri,
@@ -17,7 +17,7 @@ import {
   toggleWindowMaximize,
 } from '../platform/tauri'
 import { type RotateDeg, stepRotation } from '../editor/rotate'
-import { isSliderTuneDirty, SLIDER_TUNE_IDS, type SliderTuneId } from '../editor/sliderTune'
+import type { SliderTuneId } from '../editor/sliderTune'
 import { useEditorStore, type PanelId } from '../state/editsStore'
 import { BasicPanel } from './panels/BasicPanel'
 import { CropPanel } from './panels/CropPanel'
@@ -25,8 +25,9 @@ import { CurvePanel } from './panels/CurvePanel'
 import { HslPanel } from './panels/HslPanel'
 import { ColorGradingPanel } from './panels/ColorGradingPanel'
 import { ExportDialog } from './ExportDialog'
-import { SliderTuneModal } from './SliderTunePanel'
 import { Viewport } from './Viewport'
+import { HistoryDrawer } from './HistoryDrawer'
+import { CompareToolbar } from './CompareToolbar'
 
 const PANELS: { id: PanelId; label: string }[] = [
   { id: 'basic', label: 'Basic' },
@@ -41,6 +42,11 @@ export function EditorShell() {
   const rendererRef = useRef<GpuRenderer | null>(null)
   const [exportOpen, setExportOpen] = useState(false)
   const [tuneOpen, setTuneOpen] = useState(false)
+  const [gradingDetailOpen, setGradingDetailOpen] = useState(false)
+  const [hslDetailOpen, setHslDetailOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null)
+  const [fileInfoOpen, setFileInfoOpen] = useState(false)
   const [tuneId, setTuneId] = useState<SliderTuneId>('exposure')
   const tauri = isTauri()
 
@@ -56,16 +62,45 @@ export function EditorShell() {
   const setShowBefore = useEditorStore((s) => s.setShowBefore)
   const sidebarCollapsed = useEditorStore((s) => s.sidebarCollapsed)
   const toggleSidebar = useEditorStore((s) => s.toggleSidebar)
+  const setSidebarCollapsed = useEditorStore((s) => s.setSidebarCollapsed)
+  const compareEnabled = useEditorStore((s) => s.compareEnabled)
+  const setCompareEnabled = useEditorStore((s) => s.setCompareEnabled)
   const setEdits = useEditorStore((s) => s.setEdits)
   const edits = useEditorStore((s) => s.edits)
-  const sliderTune = useEditorStore((s) => s.sliderTune)
-  const tuneDirty = SLIDER_TUNE_IDS.some((id) => isSliderTuneDirty(id, sliderTune))
+  const history = useEditorStore((s) => s.history)
+  const historyIndex = useEditorStore((s) => s.historyIndex)
+  const toggleHistoryBookmark = useEditorStore((s) => s.toggleHistoryBookmark)
+  const currentHistoryEntry = history[historyIndex]
+  const sidebarDetailOpen =
+    (activePanel === 'basic' && tuneOpen) ||
+    (activePanel === 'grading' && gradingDetailOpen) ||
+    (activePanel === 'hsl' && hslDetailOpen)
+
+  const toggleCurrentBookmark = useCallback(() => {
+    if (!currentHistoryEntry) return
+    const adding = !currentHistoryEntry.bookmarked
+    toggleHistoryBookmark(currentHistoryEntry.id)
+    setBookmarkNotice(adding ? 'Bookmarked' : 'Bookmark removed')
+  }, [currentHistoryEntry, toggleHistoryBookmark])
+
+  useEffect(() => {
+    if (!bookmarkNotice) return
+    const timeout = window.setTimeout(() => setBookmarkNotice(null), 1400)
+    return () => window.clearTimeout(timeout)
+  }, [bookmarkNotice])
+
+  useEffect(() => {
+    if (compareEnabled && activePanel === 'crop') {
+      setActivePanel('basic')
+    }
+  }, [activePanel, compareEnabled, setActivePanel])
 
   const openFile = useCallback(
     async (file: File) => {
       setError(null)
       try {
         const decoded = await openImageFile(file, setLoadProgress)
+        setFileInfoOpen(false)
         setImage(decoded)
         setLoadProgress({ stage: 'ready', message: 'Ready', percent: 100 })
       } catch (err) {
@@ -107,6 +142,51 @@ export function EditorShell() {
   )
 
   useEffect(() => {
+    function fileFromPayload(data: unknown): File | null {
+      if (!data || typeof data !== 'object') return null
+      const rec = data as Record<string, unknown>
+      if (rec.type !== 'picto:open-file') return null
+      const name = typeof rec.name === 'string' ? rec.name : 'image.jpg'
+      const mime = typeof rec.mime === 'string' ? rec.mime : 'image/jpeg'
+      if (rec.buffer instanceof ArrayBuffer) {
+        return new File([rec.buffer], name, { type: mime })
+      }
+      if (ArrayBuffer.isView(rec.buffer)) {
+        const view = rec.buffer as ArrayBufferView
+        const copy = new Uint8Array(view.byteLength)
+        copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength))
+        return new File([copy], name, { type: mime })
+      }
+      return null
+    }
+
+    function onMessage(event: MessageEvent) {
+      const file = fileFromPayload(event.data)
+      if (file) void openFile(file)
+    }
+    window.addEventListener('message', onMessage)
+
+    const src = new URLSearchParams(window.location.search).get('src')
+    if (src) {
+      void (async () => {
+        try {
+          const res = await fetch(src)
+          if (!res.ok) return
+          const blob = await res.blob()
+          const name = decodeURIComponent(src.split('/').pop() || 'image.jpg')
+          await openFile(
+            new File([blob], name, { type: blob.type || 'image/jpeg' }),
+          )
+        } catch {
+          /* parent postMessage is the fallback */
+        }
+      })()
+    }
+
+    return () => window.removeEventListener('message', onMessage)
+  }, [openFile])
+
+  useEffect(() => {
     if (!tauri) return
     const unsubs: Array<() => void> = []
     void onMenuOpen(() => {
@@ -144,9 +224,19 @@ export function EditorShell() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') {
+        e.preventDefault()
+        if (e.shiftKey) {
+          useEditorStore.getState().redo()
+        } else {
+          useEditorStore.getState().undo()
+        }
+        return
+      }
+
       const t = e.target
       if (
-        t instanceof HTMLInputElement ||
+        (t instanceof HTMLInputElement && t.type !== 'range') ||
         t instanceof HTMLTextAreaElement ||
         t instanceof HTMLSelectElement
       ) {
@@ -158,14 +248,50 @@ export function EditorShell() {
         e.preventDefault()
       }
 
-      // Toggle control panel (Lightroom-style)
-      if ((e.key === 'Tab' || e.code === 'Tab') && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      // Toggle the editing UI
+      if (e.code === 'KeyT' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault()
         toggleSidebar()
       }
 
-      // Before / after — hold C or \ (Lightroom-style)
+      if (image && e.code === 'KeyH' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        setCompareEnabled(false)
+        setHistoryOpen((open) => {
+          const next = !open
+          if (next) setSidebarCollapsed(false)
+          return next
+        })
+      }
+
       if (
+        image &&
+        currentHistoryEntry &&
+        !e.repeat &&
+        e.code === 'KeyM' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        toggleCurrentBookmark()
+      }
+
+      if (image && !e.repeat && e.code === 'KeyP' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault()
+        setShowBefore(false)
+        setHistoryOpen(false)
+        setCompareEnabled(!compareEnabled)
+      }
+
+      if (e.key === 'Escape' && compareEnabled) {
+        e.preventDefault()
+        setCompareEnabled(false)
+      }
+
+      // Peek Original — hold C or \
+      if (
+        !compareEnabled &&
         !e.metaKey &&
         !e.ctrlKey &&
         !e.altKey &&
@@ -202,9 +328,12 @@ export function EditorShell() {
         if (e.key === '[' || e.key === '{') {
           setEdits({ exposure: Math.max(-5, edits.exposure - 0.1) })
         }
-        if (e.key === 'r' || e.key === 'R') {
+        if (e.code === 'KeyR' && e.shiftKey) {
           e.preventDefault()
           setEdits(stepRotation((edits.rotate ?? 0) as RotateDeg, edits.crop, 1))
+        } else if (e.code === 'KeyR' && image && !e.repeat) {
+          e.preventDefault()
+          handleResetEdits()
         }
         if (e.key === 'l' || e.key === 'L') {
           e.preventDefault()
@@ -233,7 +362,7 @@ export function EditorShell() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [edits.crop, edits.exposure, edits.rotate, image, requestOpen, setEdits, setShowBefore, tauri, toggleSidebar])
+  }, [compareEnabled, currentHistoryEntry, edits.crop, edits.exposure, edits.rotate, handleResetEdits, image, requestOpen, setCompareEnabled, setEdits, setShowBefore, tauri, toggleCurrentBookmark, toggleSidebar])
 
   const loading =
     loadProgress.stage === 'reading' ||
@@ -317,38 +446,21 @@ export function EditorShell() {
           </button>
           <button
             type="button"
-            className={`btn btn--icon${tuneDirty ? ' is-dirty' : ''}`}
-            onClick={() => setTuneOpen(true)}
-            title="Advanced configuration"
-            aria-label="Advanced configuration"
-            aria-pressed={tuneOpen}
+            className={`btn btn--icon${fileInfoOpen ? ' is-active' : ''}`}
+            disabled={!image}
+            onClick={() => setFileInfoOpen((open) => !open)}
+            title="Image information"
+            aria-label="Toggle image information"
+            aria-pressed={fileInfoOpen}
           >
             <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path
-                d="M3 5h10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              <path
-                d="M3 11h10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-              <circle cx="6.25" cy="5" r="1.6" fill="currentColor" />
-              <circle cx="10.25" cy="11" r="1.6" fill="currentColor" />
+              <circle cx="8" cy="8" r="5.5" stroke="currentColor" strokeWidth="1.4" />
+              <path d="M8 7.2v3.6" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+              <circle cx="8" cy="5" r=".8" fill="currentColor" />
             </svg>
           </button>
-        </div>
-        <div className="topbar__drag" data-tauri-drag-region aria-hidden="true" />
-        <div className="topbar__right">
-          <div className="topbar__meta" data-tauri-drag-region>
-            {image ? (
-              <>
-                <span className="pill" data-tauri-drag-region>
-                  {formatLabel(image)}
-                </span>
+          {fileInfoOpen && image ? (
+            <div className="topbar__meta" data-tauri-drag-region>
                 <span className="topbar__name" title={image.name} data-tauri-drag-region>
                   {image.name}
                 </span>
@@ -364,21 +476,94 @@ export function EditorShell() {
                     {formatCameraSummary(image.camera)}
                   </span>
                 ) : null}
-              </>
-            ) : (
-              <span data-tauri-drag-region>Untitled</span>
-            )}
-          </div>
+            </div>
+          ) : null}
+        </div>
+        <div className="topbar__drag" data-tauri-drag-region aria-hidden="true" />
+        <div className="topbar__right">
+          <button
+              type="button"
+              className={`btn btn--icon bookmark-toggle${currentHistoryEntry?.bookmarked ? ' is-active' : ''}`}
+              disabled={!image || !currentHistoryEntry}
+              onClick={toggleCurrentBookmark}
+              title={
+                currentHistoryEntry?.bookmarked
+                  ? 'Remove bookmark (M)'
+                  : 'Bookmark current state (M)'
+              }
+              aria-label={
+                currentHistoryEntry?.bookmarked
+                  ? 'Remove bookmark from current state'
+                  : 'Bookmark current state'
+              }
+              aria-keyshortcuts="M"
+              aria-pressed={Boolean(currentHistoryEntry?.bookmarked)}
+            >
+              <svg width="9" height="11" viewBox="0 0 12 14" fill="none" aria-hidden="true">
+                <path
+                  d="M2 1.25h8a.75.75 0 0 1 .75.75v10.5L6 9.65 1.25 12.5V2A.75.75 0 0 1 2 1.25Z"
+                  fill={currentHistoryEntry?.bookmarked ? 'currentColor' : 'none'}
+                  stroke="currentColor"
+                  strokeWidth="1.25"
+                  strokeLinejoin="round"
+                />
+              </svg>
+          </button>
           <div className="topbar__tools">
             <button
               type="button"
-              className="btn btn--icon"
+              className={`btn btn--icon${historyOpen ? ' is-active' : ''}`}
               disabled={!image}
-              onPointerDown={() => setShowBefore(true)}
+              onClick={() => {
+                setCompareEnabled(false)
+                setHistoryOpen((open) => {
+                  const next = !open
+                  if (next) setSidebarCollapsed(false)
+                  return next
+                })
+              }}
+              title="History (H)"
+              aria-label="Open edit history"
+              aria-keyshortcuts="H"
+              aria-pressed={historyOpen}
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M3.2 8a4.8 4.8 0 1 1 1.1 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                <path d="M3 4.8V8h3.2M8 5.2V8l2 1.2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="btn btn--icon"
+              disabled={!image || compareEnabled}
+              onPointerDown={(event) => {
+                if (event.button === 0) setShowBefore(true)
+              }}
               onPointerUp={() => setShowBefore(false)}
               onPointerLeave={() => setShowBefore(false)}
-              title="Hold to compare (C)"
-              aria-label="Compare before and after"
+              onPointerCancel={() => setShowBefore(false)}
+              title="Peek Original (hold C)"
+              aria-label="Peek Original"
+              aria-keyshortcuts="C"
+            >
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                <path d="M1.8 8s2.25-4 6.2-4 6.2 4 6.2 4-2.25 4-6.2 4S1.8 8 1.8 8Z" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+                <circle cx="8" cy="8" r="2" stroke="currentColor" strokeWidth="1.4" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className={`btn btn--icon${compareEnabled ? ' is-active' : ''}`}
+              disabled={!image}
+              onClick={() => {
+                setHistoryOpen(false)
+                setShowBefore(false)
+                setCompareEnabled(!compareEnabled)
+              }}
+              title="Parallel Compare (P)"
+              aria-label="Toggle Parallel Compare"
+              aria-keyshortcuts="P"
+              aria-pressed={compareEnabled}
             >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <rect x="2" y="3" width="5.5" height="10" rx="1" stroke="currentColor" strokeWidth="1.5" />
@@ -390,8 +575,9 @@ export function EditorShell() {
               className="btn btn--icon"
               disabled={!image}
               onClick={handleResetEdits}
-              title="Reset edits"
+              title="Reset edits (R)"
               aria-label="Reset edits"
+              aria-keyshortcuts="R"
             >
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
                 <path
@@ -413,6 +599,17 @@ export function EditorShell() {
         </div>
       </header>
       )}
+
+      {bookmarkNotice && (
+        <div className="bookmark-notice" role="status">
+          <svg width="10" height="12" viewBox="0 0 12 14" fill="currentColor" aria-hidden="true">
+            <path d="M2 1.25h8a.75.75 0 0 1 .75.75v10.5L6 9.65 1.25 12.5V2A.75.75 0 0 1 2 1.25Z" />
+          </svg>
+          {bookmarkNotice}
+        </div>
+      )}
+
+      {!sidebarCollapsed && <CompareToolbar />}
 
       <input
         ref={fileRef}
@@ -444,7 +641,11 @@ export function EditorShell() {
       <div className={`workspace${sidebarCollapsed ? ' workspace--sidebar-collapsed' : ''}`}>
         <Viewport rendererRef={rendererRef} onEmptyOpen={() => void requestOpen()} />
 
-        <aside className={`sidebar${sidebarCollapsed ? ' sidebar--collapsed' : ''}`}>
+        <aside
+          className={`sidebar${sidebarCollapsed ? ' sidebar--collapsed' : ''}${
+            sidebarDetailOpen ? ' sidebar--detail' : ''
+          }`}
+        >
           <button
             type="button"
             className="sidebar__grip"
@@ -454,34 +655,57 @@ export function EditorShell() {
             }}
             aria-label={sidebarCollapsed ? 'Show control panel' : 'Hide control panel'}
             aria-expanded={!sidebarCollapsed}
-            aria-keyshortcuts="Tab"
+            aria-keyshortcuts="T"
           >
             <span className="sidebar__grip-bar" aria-hidden="true" />
             <span className="sidebar__tooltip" role="tooltip">
-              {sidebarCollapsed ? 'Show panel' : 'Hide panel'}
-              <kbd>Tab</kbd>
+              {sidebarCollapsed ? 'Show UIs' : 'Hide UIs'}
+              <kbd>T</kbd>
             </span>
           </button>
           {!sidebarCollapsed && (
+            historyOpen ? (
+              <HistoryDrawer open onClose={() => setHistoryOpen(false)} embedded />
+            ) : (
             <>
-              <nav className="tabs">
-                {PANELS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`tabs__btn${activePanel === p.id ? ' is-active' : ''}`}
-                    onClick={() => setActivePanel(p.id)}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </nav>
-              {activePanel === 'basic' && <BasicPanel rendererRef={rendererRef} />}
+              {!sidebarDetailOpen ? (
+                <nav className="tabs">
+                  {PANELS.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`tabs__btn${activePanel === p.id ? ' is-active' : ''}`}
+                      disabled={compareEnabled && p.id === 'crop'}
+                      onClick={() => setActivePanel(p.id)}
+                      title={compareEnabled && p.id === 'crop' ? 'Exit Compare to crop' : undefined}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </nav>
+              ) : null}
+              {activePanel === 'basic' && (
+                <BasicPanel
+                  rendererRef={rendererRef}
+                  tuneOpen={tuneOpen}
+                  tuneId={tuneId}
+                  onOpenTune={(id) => {
+                    setTuneId(id)
+                    setTuneOpen(true)
+                  }}
+                  onCloseTune={() => setTuneOpen(false)}
+                />
+              )}
               {activePanel === 'crop' && <CropPanel />}
               {activePanel === 'curve' && <CurvePanel />}
-              {activePanel === 'hsl' && <HslPanel />}
-              {activePanel === 'grading' && <ColorGradingPanel />}
+              {activePanel === 'hsl' && (
+                <HslPanel onDetailChange={setHslDetailOpen} />
+              )}
+              {activePanel === 'grading' && (
+                <ColorGradingPanel onDetailChange={setGradingDetailOpen} />
+              )}
             </>
+            )
           )}
         </aside>
       </div>
@@ -505,12 +729,6 @@ export function EditorShell() {
         open={exportOpen}
         onClose={() => setExportOpen(false)}
         rendererRef={rendererRef}
-      />
-      <SliderTuneModal
-        open={tuneOpen}
-        activeId={tuneId}
-        onSelect={setTuneId}
-        onClose={() => setTuneOpen(false)}
       />
     </div>
   )

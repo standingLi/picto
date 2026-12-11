@@ -5,7 +5,7 @@ import { identityCubeLut } from './cubeLut'
 import { sampleCurve } from './curveLut'
 import { clampCrop, FULL_CROP } from '../editor/crop'
 import { normalizeRotate, orientedSize } from '../editor/rotate'
-import { HUE_BANDS, type EditParams } from '../types/edits'
+import { DEFAULT_HSL_RANGES, HUE_BANDS, type EditParams } from '../types/edits'
 import { createDefaultSliderTune, type SliderTuneState } from '../editor/sliderTune'
 
 function compileShader(gl: WebGL2RenderingContext, type: number, source: string): WebGLShader {
@@ -118,6 +118,8 @@ export class GpuRenderer {
       'uGradeGlobalLum',
       'uGradeBalance',
       'uGradeBlending',
+      'uGradeShadowEnd',
+      'uGradeHighlightStart',
       'uBlackLo',
       'uBlackHi',
       'uShadowLo',
@@ -162,6 +164,10 @@ export class GpuRenderer {
     }
     for (let i = 0; i < 8; i++) {
       this.uniforms[`uHsl[${i}]`] = gl.getUniformLocation(this.program, `uHsl[${i}]`)
+      this.uniforms[`uHslRange[${i}]`] = gl.getUniformLocation(
+        this.program,
+        `uHslRange[${i}]`,
+      )
     }
 
     gl.uniform1i(this.uniforms.uImage, 0)
@@ -448,6 +454,12 @@ export class GpuRenderer {
     HUE_BANDS.forEach((band, i) => {
       const h = edits.hsl[band]
       gl.uniform3f(u[`uHsl[${i}]`], h.hue, h.sat, h.lum)
+      gl.uniform3f(
+        u[`uHslRange[${i}]`],
+        h.center ?? DEFAULT_HSL_RANGES[band].center,
+        h.width ?? DEFAULT_HSL_RANGES[band].width,
+        h.softness ?? 100,
+      )
     })
 
     const g = edits.colorGrading
@@ -461,6 +473,8 @@ export class GpuRenderer {
     gl.uniform1f(u.uGradeGlobalLum, g.globalLum)
     gl.uniform1f(u.uGradeBalance, g.balance)
     gl.uniform1f(u.uGradeBlending, g.blending)
+    gl.uniform1f(u.uGradeShadowEnd, g.shadowEnd ?? 45)
+    gl.uniform1f(u.uGradeHighlightStart, g.highlightStart ?? 55)
   }
 
   /**
@@ -469,7 +483,21 @@ export class GpuRenderer {
    */
   render(
     edits: EditParams,
-    options: { bypass?: boolean; width: number; height: number; padRight?: number; applyCrop?: boolean },
+    options: {
+      bypass?: boolean
+      width: number
+      height: number
+      padRight?: number
+      applyCrop?: boolean
+      box?: { left: number; width: number }
+      view?: {
+        zoom: number
+        panX: number
+        panY: number
+        originX: number
+        originY: number
+      }
+    },
   ): void {
     if (!this.imageTex) return
     const gl = this.gl
@@ -486,11 +514,12 @@ export class GpuRenderer {
     this.canvas.height = height
 
     const padRight = Math.max(0, Math.min(width - 1, Math.round(options.padRight ?? 0)))
-    const boxW = Math.max(1, width - padRight)
+    const boxLeft = Math.round(options.box?.left ?? 0)
+    const boxW = Math.max(1, Math.round(options.box?.width ?? (width - padRight)))
     const scale = Math.min(boxW / dispW, height / dispH)
     const drawW = Math.max(1, Math.round(dispW * scale))
     const drawH = Math.max(1, Math.round(dispH * scale))
-    const ox = Math.floor((boxW - drawW) / 2)
+    const ox = boxLeft + Math.floor((boxW - drawW) / 2)
     const oy = Math.floor((height - drawH) / 2)
 
     // SDR base — always correct midtones
@@ -506,7 +535,16 @@ export class GpuRenderer {
 
     this.bindEditTextures()
 
-    gl.viewport(ox, oy, drawW, drawH)
+    const view = options.view
+    const vx = view
+      ? view.originX + (ox - view.originX) * view.zoom + view.panX
+      : ox
+    const vy = view
+      ? view.originY + (oy - view.originY) * view.zoom - view.panY
+      : oy
+    const vw = view ? drawW * view.zoom : drawW
+    const vh = view ? drawH * view.zoom : drawH
+    gl.viewport(Math.round(vx), Math.round(vy), Math.max(1, Math.round(vw)), Math.max(1, Math.round(vh)))
     gl.drawArrays(gl.TRIANGLES, 0, 3)
   }
 

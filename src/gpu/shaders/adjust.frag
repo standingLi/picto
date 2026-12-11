@@ -28,6 +28,8 @@ uniform bool uLutEnabled;
 
 // HSL: 8 bands × hue/sat/lum packed as vec3
 uniform vec3 uHsl[8];
+// Per-band center degrees, full width degrees, softness 0–100.
+uniform vec3 uHslRange[8];
 
 uniform vec3 uGradeShadows;
 uniform vec3 uGradeMidtones;
@@ -39,6 +41,8 @@ uniform float uGradeHighlightsLum;
 uniform float uGradeGlobalLum;
 uniform float uGradeBalance;
 uniform float uGradeBlending;
+uniform float uGradeShadowEnd;
+uniform float uGradeHighlightStart;
 
 /** Per-image adaptive zones (display-referred luminance percentiles). */
 uniform float uBlackLo;
@@ -383,14 +387,14 @@ vec3 applyCurve(vec3 c) {
   );
 }
 
-const float BAND_CENTER[8] = float[8](0.0, 30.0, 60.0, 120.0, 180.0, 240.0, 270.0, 300.0);
-const float BAND_WIDTH[8] = float[8](30.0, 30.0, 40.0, 50.0, 40.0, 40.0, 30.0, 30.0);
-
 float bandWeight(float hueDeg, int i) {
-  float d = abs(hueDeg - BAND_CENTER[i]);
+  float center = uHslRange[i].x;
+  float halfW = max(uHslRange[i].y * 0.5, 1.0);
+  float softness = clamp(uHslRange[i].z / 100.0, 0.0, 1.0);
+  float d = abs(hueDeg - center);
   d = min(d, 360.0 - d);
-  float halfW = BAND_WIDTH[i];
-  return 1.0 - smoothstep(0.0, halfW, d);
+  float featherStart = halfW * (1.0 - softness);
+  return 1.0 - smoothstep(featherStart, halfW, d);
 }
 
 vec3 applyHslMixer(vec3 c) {
@@ -431,9 +435,11 @@ vec3 applyColorGrading(vec3 c) {
   float y = luminance(c);
   float blend = clamp(uGradeBlending / 100.0, 0.05, 1.0);
   float bal = uGradeBalance / 100.0;
+  float shadowEnd = clamp(uGradeShadowEnd / 100.0, 0.05, 0.9);
+  float highlightStart = clamp(uGradeHighlightStart / 100.0, 0.1, 0.95);
 
-  float shadowMask = 1.0 - smoothstep(0.0, 0.45 + blend * 0.2 - bal * 0.15, y);
-  float highMask = smoothstep(0.55 - blend * 0.2 - bal * 0.15, 1.0, y);
+  float shadowMask = 1.0 - smoothstep(0.0, shadowEnd + blend * 0.2 - bal * 0.15, y);
+  float highMask = smoothstep(highlightStart - blend * 0.2 - bal * 0.15, 1.0, y);
   float midMask = max(1.0 - shadowMask - highMask, 0.0);
 
   vec3 tint =

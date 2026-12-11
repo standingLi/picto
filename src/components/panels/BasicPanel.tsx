@@ -1,4 +1,5 @@
 import type { MutableRefObject } from 'react'
+import type { SliderTuneId } from '../../editor/sliderTune'
 import type { GpuRenderer } from '../../gpu/renderer'
 import {
   kelvinToTemp,
@@ -10,18 +11,32 @@ import { useEditorStore } from '../../state/editsStore'
 import { CollapsibleSection } from '../CollapsibleSection'
 import { Histogram } from '../Histogram'
 import { SliderControl } from '../SliderControl'
+import { SliderTunePanel } from '../SliderTunePanel'
 
 type Props = {
   rendererRef: MutableRefObject<GpuRenderer | null>
+  tuneOpen: boolean
+  tuneId: SliderTuneId
+  onOpenTune: (id: SliderTuneId) => void
+  onCloseTune: () => void
 }
 
-export function BasicPanel({ rendererRef }: Props) {
+export function BasicPanel({
+  rendererRef,
+  tuneOpen,
+  tuneId,
+  onOpenTune,
+  onCloseTune,
+}: Props) {
   const edits = useEditorStore((s) => s.edits)
   const setEdits = useEditorStore((s) => s.setEdits)
   const eyedropperActive = useEditorStore((s) => s.eyedropperActive)
   const setEyedropperActive = useEditorStore((s) => s.setEyedropperActive)
 
   const kelvin = tempToKelvin(edits.temp)
+  if (tuneOpen) {
+    return <SliderTunePanel activeId={tuneId} onClose={onCloseTune} />
+  }
 
   return (
     <div className="panel-body">
@@ -59,7 +74,7 @@ export function BasicPanel({ rendererRef }: Props) {
                 strokeLinejoin="round"
               />
             </svg>
-            {eyedropperActive ? 'Click a gray' : 'Neutralize'}
+            {eyedropperActive ? 'Click neutral' : 'Pick neutral'}
           </button>
           <button
             type="button"
@@ -85,7 +100,7 @@ export function BasicPanel({ rendererRef }: Props) {
                 strokeLinejoin="round"
               />
             </svg>
-            As shot
+            Camera WB
           </button>
         </div>
         <SliderControl
@@ -115,6 +130,7 @@ export function BasicPanel({ rendererRef }: Props) {
           step={0.01}
           onChange={(exposure) => setEdits({ exposure })}
           format={(v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)}`}
+          onTune={() => onOpenTune('exposure')}
         />
         <SliderControl
           label="Contrast"
@@ -122,6 +138,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-50}
           max={50}
           onChange={(contrast) => setEdits({ contrast })}
+          onTune={() => onOpenTune('contrast')}
         />
         <SliderControl
           label="Highlights"
@@ -129,6 +146,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(highlights) => setEdits({ highlights })}
+          onTune={() => onOpenTune('highlights')}
         />
         <SliderControl
           label="Shadows"
@@ -136,6 +154,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(shadows) => setEdits({ shadows })}
+          onTune={() => onOpenTune('shadows')}
         />
         <SliderControl
           label="Whites"
@@ -143,6 +162,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(whites) => setEdits({ whites })}
+          onTune={() => onOpenTune('whites')}
         />
         <SliderControl
           label="Blacks"
@@ -150,6 +170,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(blacks) => setEdits({ blacks })}
+          onTune={() => onOpenTune('blacks')}
         />
       </CollapsibleSection>
 
@@ -160,6 +181,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(vibrance) => setEdits({ vibrance })}
+          onTune={() => onOpenTune('vibrance')}
         />
         <SliderControl
           label="Saturation"
@@ -167,6 +189,7 @@ export function BasicPanel({ rendererRef }: Props) {
           min={-100}
           max={100}
           onChange={(saturation) => setEdits({ saturation })}
+          onTune={() => onOpenTune('saturation')}
         />
       </CollapsibleSection>
     </div>
