@@ -68,22 +68,6 @@ textarea {
   position: relative;
 }
 
-.shell__dragstrip {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 28px;
-  z-index: 4;
-  -webkit-app-region: drag;
-  app-region: drag;
-}
-
-/* Overlay titlebar: clear space for macOS traffic lights (x:18, ~52px cluster + gap) */
-.shell--tauri .topbar {
-  padding-left: 100px;
-}
-
 /* —— Title bar (overlays the photo so glass can frost it) —— */
 .topbar {
   position: absolute;
@@ -102,9 +86,6 @@ textarea {
   background: rgba(22, 22, 22, 0.4);
   backdrop-filter: saturate(1.2) blur(24px);
   -webkit-backdrop-filter: saturate(1.2) blur(24px);
-  /* WKWebView + Tauri: both CSS app-region and data-tauri-drag-region */
-  -webkit-app-region: drag;
-  app-region: drag;
 }
 
 .topbar__left {
@@ -140,15 +121,6 @@ textarea {
   margin-left: 12px;
   padding-left: 12px;
   border-left: 0.5px solid var(--glass-line);
-}
-
-/* Buttons must opt out so clicks work; everything else is a drag handle */
-.topbar button,
-.topbar a,
-.topbar input,
-.topbar select {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
 }
 
 .topbar__meta {
@@ -1083,14 +1055,6 @@ textarea {
 .viewport__icon:hover {
   background: rgba(255, 255, 255, 0.1);
   border-color: rgba(255, 255, 255, 0.16);
-}
-
-.shell--tauri .viewport__icon {
-  background: rgba(255, 255, 255, 0.045);
-}
-
-.shell--tauri .viewport__icon:hover {
-  background: rgba(255, 255, 255, 0.075);
 }
 
 .viewport__mark {
@@ -2684,10 +2648,6 @@ textarea {
 
   .shell {
     grid-template-rows: 1fr;
-  }
-
-  .shell--tauri .topbar {
-    padding-left: 12px;
   }
 
   .topbar__drag {

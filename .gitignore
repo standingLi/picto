@@ -1,7 +1,6 @@
 # Dependencies / build
 node_modules/
 dist/
-src-tauri/target/
 
 # Logs / local
 *.local

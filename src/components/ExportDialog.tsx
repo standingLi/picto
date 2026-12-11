@@ -1,6 +1,5 @@
 import { useState, type MutableRefObject } from 'react'
 import type { GpuRenderer } from '../gpu/renderer'
-import { isTauri, saveImageFile } from '../platform/tauri'
 import { isFullCrop } from '../editor/crop'
 import { isIdentityRotate, outputPixelSize, type RotateDeg } from '../editor/rotate'
 import { useEditorStore } from '../state/editsStore'
@@ -19,7 +18,6 @@ export function ExportDialog({ open, onClose, rendererRef }: Props) {
   const [quality, setQuality] = useState(0.92)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const tauri = isTauri()
 
   if (!open) return null
 
@@ -47,16 +45,12 @@ export function ExportDialog({ open, onClose, rendererRef }: Props) {
       const base = image.name.replace(/\.[^.]+$/, '') || 'export'
       const filename = `${base}-edited.${format === 'jpeg' ? 'jpg' : 'png'}`
 
-      if (tauri) {
-        const saved = await saveImageFile(filename, blob, format)
-        if (!saved) return
-      } else {
-        const a = document.createElement('a')
-        a.href = URL.createObjectURL(blob)
-        a.download = filename
-        a.click()
-        URL.revokeObjectURL(a.href)
-      }
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = filename
+      a.click()
+      // Revoking synchronously can cancel the download in Safari/Firefox.
+      window.setTimeout(() => URL.revokeObjectURL(a.href), 1000)
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -116,7 +110,7 @@ export function ExportDialog({ open, onClose, rendererRef }: Props) {
             disabled={!image || busy}
             onClick={() => void exportImage()}
           >
-            {busy ? 'Exporting…' : tauri ? 'Save…' : 'Download'}
+            {busy ? 'Exporting…' : 'Download'}
           </button>
         </div>
       </div>

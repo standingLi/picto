@@ -2,20 +2,6 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { GpuRenderer } from '../gpu/renderer'
 import { formatCameraSummary, formatCameraTooltip } from '../decode/cameraInfo'
 import { ACCEPT_ATTR, openImageFile } from '../decode/openImage'
-import {
-  fixTrafficLights,
-  isTauri,
-  onMenuExport,
-  onMenuOpen,
-  onFileDrop,
-  onMenuReset,
-  onOpenPaths,
-  openPathAsFile,
-  pickImageFile,
-  startWindowDrag,
-  takePendingOpenPaths,
-  toggleWindowMaximize,
-} from '../platform/tauri'
 import { type RotateDeg, stepRotation } from '../editor/rotate'
 import type { SliderTuneId } from '../editor/sliderTune'
 import { useEditorStore, type PanelId } from '../state/editsStore'
@@ -48,7 +34,6 @@ export function EditorShell() {
   const [bookmarkNotice, setBookmarkNotice] = useState<string | null>(null)
   const [fileInfoOpen, setFileInfoOpen] = useState(false)
   const [tuneId, setTuneId] = useState<SliderTuneId>('exposure')
-  const tauri = isTauri()
 
   const image = useEditorStore((s) => s.image)
   const loadProgress = useEditorStore((s) => s.loadProgress)
@@ -116,30 +101,9 @@ export function EditorShell() {
     resetEdits()
   }, [resetEdits])
 
-  const requestOpen = useCallback(async () => {
-    if (tauri) {
-      try {
-        const file = await pickImageFile()
-        if (file) await openFile(file)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
-      }
-      return
-    }
+  const requestOpen = useCallback(() => {
     fileRef.current?.click()
-  }, [openFile, setError, tauri])
-
-  const openPath = useCallback(
-    async (path: string) => {
-      try {
-        const file = await openPathAsFile(path)
-        await openFile(file)
-      } catch (err) {
-        setError(err instanceof Error ? err.message : String(err))
-      }
-    },
-    [openFile, setError],
-  )
+  }, [])
 
   useEffect(() => {
     function fileFromPayload(data: unknown): File | null {
@@ -185,42 +149,6 @@ export function EditorShell() {
 
     return () => window.removeEventListener('message', onMessage)
   }, [openFile])
-
-  useEffect(() => {
-    if (!tauri) return
-    const unsubs: Array<() => void> = []
-    void onMenuOpen(() => {
-      void requestOpen()
-    }).then((u) => unsubs.push(u))
-    void onMenuExport(() => {
-      if (useEditorStore.getState().image) setExportOpen(true)
-    }).then((u) => unsubs.push(u))
-    void onMenuReset(() => {
-      useEditorStore.getState().resetEdits()
-    }).then((u) => unsubs.push(u))
-    void onOpenPaths((paths) => {
-      const first = paths[0]
-      if (first) void openPath(first)
-    }).then((u) => unsubs.push(u))
-    void onFileDrop((paths) => {
-      const first = paths[0]
-      if (first) void openPath(first)
-    }).then((u) => unsubs.push(u))
-    // Finder may have launched us with a file before listeners were ready
-    void takePendingOpenPaths().then((paths) => {
-      const first = paths[0]
-      if (first) void openPath(first)
-    })
-    // AppKit resets traffic lights after webview layout — re-apply from the UI side too.
-    void fixTrafficLights()
-    const t1 = window.setTimeout(() => void fixTrafficLights(), 100)
-    const t2 = window.setTimeout(() => void fixTrafficLights(), 400)
-    return () => {
-      window.clearTimeout(t1)
-      window.clearTimeout(t2)
-      for (const u of unsubs) u()
-    }
-  }, [openPath, requestOpen, tauri])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -341,12 +269,11 @@ export function EditorShell() {
         }
       }
 
-      // Native menu handles ⌘O / ⌘E in Tauri; keep browser shortcuts.
-      if (!tauri && (e.metaKey || e.ctrlKey) && e.key === 'o') {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'o') {
         e.preventDefault()
-        void requestOpen()
+        requestOpen()
       }
-      if (!tauri && (e.metaKey || e.ctrlKey) && e.key === 'e') {
+      if ((e.metaKey || e.ctrlKey) && e.key === 'e') {
         e.preventDefault()
         if (image) setExportOpen(true)
       }
@@ -362,7 +289,7 @@ export function EditorShell() {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKeyUp)
     }
-  }, [compareEnabled, currentHistoryEntry, edits.crop, edits.exposure, edits.rotate, handleResetEdits, image, requestOpen, setCompareEnabled, setEdits, setShowBefore, tauri, toggleCurrentBookmark, toggleSidebar])
+  }, [compareEnabled, currentHistoryEntry, edits.crop, edits.exposure, edits.rotate, handleResetEdits, image, requestOpen, setCompareEnabled, setEdits, setShowBefore, toggleCurrentBookmark, toggleSidebar])
 
   const loading =
     loadProgress.stage === 'reading' ||
@@ -371,7 +298,7 @@ export function EditorShell() {
 
   return (
     <div
-      className={`shell${tauri ? ' shell--tauri' : ''}${sidebarCollapsed ? ' shell--immersive' : ''}`}
+      className={`shell${sidebarCollapsed ? ' shell--immersive' : ''}`}
       onDragOver={(e) => {
         e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
@@ -383,25 +310,12 @@ export function EditorShell() {
       }}
     >
       {!sidebarCollapsed && (
-      <header
-        className="topbar"
-        data-tauri-drag-region
-        onMouseDown={(e) => {
-          if (!tauri || e.button !== 0) return
-          const t = e.target as HTMLElement
-          if (t.closest('button, a, input, select, label')) return
-          if (e.detail === 2) {
-            toggleWindowMaximize()
-            return
-          }
-          startWindowDrag()
-        }}
-      >
+      <header className="topbar">
         <div className="topbar__left">
           <button
             type="button"
             className="btn btn--icon"
-            onClick={() => void requestOpen()}
+            onClick={requestOpen}
             title="Open"
             aria-label="Open"
           >
@@ -460,18 +374,18 @@ export function EditorShell() {
             </svg>
           </button>
           {fileInfoOpen && image ? (
-            <div className="topbar__meta" data-tauri-drag-region>
-                <span className="topbar__name" title={image.name} data-tauri-drag-region>
+            <div className="topbar__meta">
+                <span className="topbar__name" title={image.name}>
                   {image.name}
                 </span>
-                <span className="topbar__dims" data-tauri-drag-region>
+                <span className="topbar__dims">
                   {image.width}×{image.height}
                 </span>
                 {image.camera && formatCameraSummary(image.camera) ? (
                   <span
                     className="topbar__camera"
                     title={formatCameraTooltip(image.camera)}
-                    data-tauri-drag-region
+                   
                   >
                     {formatCameraSummary(image.camera)}
                   </span>
@@ -479,7 +393,7 @@ export function EditorShell() {
             </div>
           ) : null}
         </div>
-        <div className="topbar__drag" data-tauri-drag-region aria-hidden="true" />
+        <div className="topbar__drag" aria-hidden="true" />
         <div className="topbar__right">
           <button
               type="button"
@@ -623,23 +537,8 @@ export function EditorShell() {
         }}
       />
 
-      {sidebarCollapsed && tauri ? (
-        <div
-          className="shell__dragstrip"
-          data-tauri-drag-region
-          onMouseDown={(e) => {
-            if (e.button !== 0) return
-            if (e.detail === 2) {
-              toggleWindowMaximize()
-              return
-            }
-            startWindowDrag()
-          }}
-        />
-      ) : null}
-
       <div className={`workspace${sidebarCollapsed ? ' workspace--sidebar-collapsed' : ''}`}>
-        <Viewport rendererRef={rendererRef} onEmptyOpen={() => void requestOpen()} />
+        <Viewport rendererRef={rendererRef} onEmptyOpen={requestOpen} />
 
         <aside
           className={`sidebar${sidebarCollapsed ? ' sidebar--collapsed' : ''}${

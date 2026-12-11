@@ -22,18 +22,6 @@ npm run build
 npm run preview
 ```
 
-## Run (macOS app)
-
-Requires [Rust](https://rustup.rs/) and Xcode Command Line Tools.
-
-```bash
-npm install
-npm run tauri:dev      # native window + hot reload
-npm run tauri:build    # .app + .dmg in src-tauri/target/release/bundle/
-```
-
-The packaged app uses native Open/Export dialogs and a macOS menu bar (⌘O / ⌘E).
-
 ## Features (v1)
 
 - **Formats:** JPEG, PNG, WebP, TIFF (UTIF), RAW via LibRaw WASM (CR2, CR3, NEF, ARW, DNG, ORF, RW2, PEF, SRW, RAF, …)
